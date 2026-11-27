@@ -13,12 +13,12 @@ const products = [
   },
   {
     number: "02",
-    name: "SimuUser",
+    name: "SimUser",
     category: "AI PRODUCT RESEARCH",
     description:
       "Explore how simulated AI personas might experience your product and uncover potential friction.",
-    href: "/simuuser",
-    status: "Coming soon",
+    href: "/simuser",
+    status: "Building now",
   },
   {
     number: "03",

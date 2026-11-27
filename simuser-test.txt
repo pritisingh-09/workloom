@@ -1,0 +1,27 @@
+WORKLOOM — PRODUCT REQUIREMENTS
+
+PROJECT CREATION
+- Project names must contain 3–50 characters.
+- Duplicate project names are allowed.
+- Project descriptions are optional.
+- Free-plan users can create a maximum of 5 projects.
+
+ONBOARDING
+- Users can explore the dashboard without registering.
+- Registration requires a work email.
+- Email verification is mandatory before workspace creation.
+
+INVITATIONS
+- Only workspace administrators can invite members.
+- Invitations expire after 72 hours.
+- Expired invitations can be resent.
+- Invited members cannot access project data before accepting.
+
+KNOWN LIMITATIONS
+- Bulk invitations are not supported.
+- Mobile users cannot create projects.
+- Free-plan users cannot export projects.
+- Deleting a task has no confirmation dialog.
+
+UNAPPROVED DESIGN PROPOSAL
+The team is considering moving the invitation action from workspace settings to the main dashboard. This change has not been approved.
