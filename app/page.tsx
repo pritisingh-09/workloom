@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 
 const products = [
@@ -22,6 +21,15 @@ const products = [
   },
   {
     number: "03",
+    name: "Skill Swap",
+    category: "AI SKILL EXCHANGE",
+    description:
+      "Discover people to exchange skills with through intelligent matching and collaborative learning.",
+    href: "/skillswap",
+    status: "Building now",
+  },
+  {
+    number: "04",
     name: "BriefCheck",
     category: "AI REQUIREMENTS INTELLIGENCE",
     description:
@@ -80,11 +88,11 @@ export default function Home() {
             </h2>
           </div>
           <span className="hidden text-sm text-[#99948b] sm:block">
-            03 products
+            04 products
           </span>
         </div>
 
-        <div className="grid gap-5 md:grid-cols-3">
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {products.map((product) => (
             <article
               key={product.number}
