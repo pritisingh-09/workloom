@@ -7,7 +7,7 @@ const products = [
     category: "AI COMMUNICATION",
     description:
       "Turn scattered thoughts into clear, confident and context-aware professional messages.",
-    href: "/sayless",
+    href: "/sayless/extension",
     status: "Building now",
   },
   {

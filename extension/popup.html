@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SayLess Pip</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 22px;
+      background: #faf9f6;
+      color: #292720;
+      font-family: Arial, sans-serif;
+    }
+    .brand { font-size: 19px; font-weight: 700; }
+    .subtitle { color: #898278; font-size: 12px; line-height: 1.6; margin: 8px 0 20px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+    input {
+      width: 100%;
+      padding: 11px;
+      border: 1px solid #e4dbea;
+      border-radius: 10px;
+      background: white;
+      font-size: 12px;
+      outline-color: #8d75bb;
+    }
+    button {
+      width: 100%;
+      margin-top: 12px;
+      padding: 12px;
+      border: 0;
+      border-radius: 10px;
+      background: #8d75bb;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #status { min-height: 18px; margin-top: 12px; font-size: 11px; line-height: 1.5; color: #8068a9; }
+    .note { margin-top: 17px; padding-top: 14px; border-top: 1px solid #e8e0ef; color: #898278; font-size: 11px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="brand">✿ SayLess Pip</div>
+  <p class="subtitle">Your AI communication copilot, wherever you work.</p>
+
+  <label for="server">Workloom server URL</label>
+  <input id="server" type="url" placeholder="https://your-workloom-server.app">
+
+  <button id="save">Save connection</button>
+  <div id="status"></div>
+
+  <div class="note">
+    Connect to your Workloom server to enable AI rewriting. Your Gemini API key stays securely on the server.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
