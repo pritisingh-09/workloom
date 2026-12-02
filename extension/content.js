@@ -94,7 +94,76 @@
         font: 13px Arial, sans-serif;
         display: none;
       }
-      .header { display:flex; justify-content:space-between; align-items:center; }
+
+      .header {
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        cursor:grab;
+        user-select:none;
+        touch-action:none;
+        margin:-4px -4px 0;
+        padding:4px;
+      }
+      .header:active { cursor:grabbing; }
+      .brand-wrap { display:flex; align-items:center; gap:10px; }
+      .pip-character {
+        position:relative;
+        display:inline-flex;
+        flex-shrink:0;
+        width:34px;
+        height:34px;
+        align-items:center;
+        justify-content:center;
+        border-radius:42% 48% 45% 50%;
+        background:radial-gradient(circle at 32% 25%, #fff 0%, #e9ddff 27%, #b69be5 65%, #8d75bb 100%);
+        box-shadow:inset -4px -5px 8px #70569b55,
+                   inset 3px 3px 7px #ffffffcc,
+                   0 4px 9px #8068a933;
+        animation:pipFloat 4s ease-in-out infinite;
+      }
+      .pip-character::before {
+        content:"";
+        position:absolute;
+        width:4px;
+        height:5px;
+        left:10px;
+        top:13px;
+        border-radius:50%;
+        background:#514366;
+        box-shadow:10px 0 #514366;
+      }
+      .pip-character::after {
+        content:"";
+        position:absolute;
+        width:7px;
+        height:3px;
+        left:14px;
+        top:21px;
+        border-bottom:1.5px solid #514366;
+        border-radius:50%;
+      }
+      #pip {
+        display:none;
+        align-items:center;
+        justify-content:center;
+        padding:0;
+        border-radius:16px;
+        transition:transform .2s ease, box-shadow .2s ease;
+      }
+      #pip:hover {
+        transform:translateY(-2px) scale(1.04);
+        box-shadow:0 8px 22px #6e559f55;
+      }
+      #pip .pip-character { width:39px; height:39px; }
+      @keyframes pipFloat {
+        0%, 100% { transform:translateY(0) rotate(-2deg); }
+        50% { transform:translateY(-3px) rotate(2deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pip-character { animation:none; }
+      }
+
       .brand { font-size:16px; font-weight:700; }
       .muted { color:#898278; font-size:12px; line-height:1.6; }
       .close { border:0; background:transparent; font-size:20px; cursor:pointer; }
@@ -111,6 +180,20 @@
       }
       .primary { width:100%; margin-top:14px; background:#8d75bb; color:white; }
       .secondary { background:white; color:#8068a9; border:1px solid #d9cbea !important; }
+      .menu-action {
+        display:block;
+        width:100%;
+        padding:10px;
+        border:0;
+        border-radius:7px;
+        background:white;
+        color:#51466b;
+        text-align:left;
+        font-size:12px;
+        cursor:pointer;
+      }
+      .menu-action:hover { background:#f7f4fb; }
+      #actionMenu[hidden] { display:none; }
       .dark { background:#292720; color:white; }
       #result { display:none; margin-top:15px; }
       #reason { margin:8px 0 12px; color:#898278; line-height:1.5; }
@@ -119,11 +202,15 @@
       #status { margin-top:10px; color:#8d75bb; font-size:12px; line-height:1.5; }
     </style>
 
-    <button id="pip" title="Ask SayLess">✿</button>
+    <button id="pip" title="Ask SayLess"><span class="pip-character" aria-hidden="true"></span></button>
 
     <section id="panel">
       <div class="header">
-        <div class="brand">✿ SayLess Pip</div>
+        
+        <div class="brand-wrap">
+          <span class="pip-character" aria-hidden="true"></span>
+          <div class="brand">SayLess Pip</div>
+        </div>
         <button class="close" id="close">×</button>
       </div>
       <p class="muted">A little help finding the right words.</p>
@@ -142,10 +229,17 @@
       </select>
 
       <button class="action primary" id="rewrite">✧ Rewrite with context</button>
-      <button class="action secondary" id="grammar" style="width:100%;margin-top:8px">✓ Fix grammar</button>
-      <button class="action secondary" id="summarize" style="width:100%;margin-top:8px">✧ Summarize</button>
-      <button class="action secondary" id="bullets" style="width:100%;margin-top:8px">• Convert to bullets</button>
-      <button class="action secondary" id="table" style="width:100%;margin-top:8px">▦ Convert to table</button>
+
+      <button class="action secondary" id="moreActions"
+        style="width:100%;margin-top:8px">
+        More actions <span style="float:right">⌄</span>
+      </button>
+
+      <div id="actionMenu" hidden style="margin-top:6px;padding:5px;border:1px solid #e4dbea;border-radius:10px;background:white">
+        <button class="menu-action" data-mode="grammar">Fix grammar</button>
+        <button class="menu-action" data-mode="summarize">Summarize</button>
+        <button class="menu-action" data-mode="bullets">Convert to bullets</button>
+      </div>
 
       <div id="result">
         <label>Your rewrite</label>
@@ -264,43 +358,73 @@
     hidePip();
   });
 
+
   $("close").addEventListener("click", () => {
     $("panel").style.display = "none";
   });
 
+  // Drag the complete Pip panel by its header.
+  const panel = $("panel");
+  const dragHandle = panel.querySelector(".header");
+  let draggingPanel = false;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
+
+  dragHandle.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("#close")) return;
+    if (event.button !== 0) return;
+
+    const rect = panel.getBoundingClientRect();
+
+    panel.style.left = `${rect.left}px`;
+    panel.style.top = `${rect.top}px`;
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+
+    dragOffsetX = event.clientX - rect.left;
+    dragOffsetY = event.clientY - rect.top;
+    draggingPanel = true;
+
+    dragHandle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+
+  dragHandle.addEventListener("pointermove", (event) => {
+    if (!draggingPanel) return;
+
+    const maxLeft = Math.max(0, window.innerWidth - panel.offsetWidth);
+    const maxTop = Math.max(0, window.innerHeight - panel.offsetHeight);
+
+    const left = Math.min(maxLeft, Math.max(0, event.clientX - dragOffsetX));
+    const top = Math.min(maxTop, Math.max(0, event.clientY - dragOffsetY));
+
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+  });
+
+  function stopPanelDrag() {
+    draggingPanel = false;
+  }
+
+  dragHandle.addEventListener("pointerup", stopPanelDrag);
+  dragHandle.addEventListener("pointercancel", stopPanelDrag);
+
   async function runCopilot(mode = "rewrite") {
     if (!selectedText) return;
 
-    const trigger = mode === "grammar"
-      ? $("grammar")
-      : mode === "summarize"
-        ? $("summarize")
-        : mode === "bullets"
-          ? $("bullets")
-          : mode === "table"
-            ? $("table")
-            : $("rewrite");
 
-    const originalLabel = mode === "grammar"
-      ? "✓ Fix grammar"
-      : mode === "summarize"
-        ? "✧ Summarize"
-        : mode === "bullets"
-          ? "• Convert to bullets"
-          : mode === "table"
-            ? "▦ Convert to table"
-            : "✧ Rewrite with context";
+    const trigger = mode === "rewrite"
+      ? $("rewrite")
+      : $("moreActions");
+
+    const originalLabel = mode === "rewrite"
+      ? "✧ Rewrite with context"
+      : "More actions";
 
     trigger.disabled = true;
-    trigger.textContent = mode === "grammar"
-      ? "Correcting grammar..."
-      : mode === "summarize"
-        ? "Summarizing..."
-        : mode === "bullets"
-          ? "Creating bullet points..."
-          : mode === "table"
-            ? "Creating table..."
-            : "Finding the right words...";
+    trigger.textContent = mode === "rewrite"
+      ? "Finding the right words..."
+      : "Processing...";
 
     $("status").textContent = "Pip is thinking ✿";
 
@@ -348,18 +472,26 @@
             ? `Summary ready · ${data.detectedLanguage || "Language detected"}`
             : mode === "bullets"
               ? "Bullet points ready"
-              : mode === "table"
-                ? "Table ready"
-                : `Source: ${data.detectedLanguage || "Auto-detected"} · Output: ${data.targetLanguage || $("language").value}`;
+              : `Source: ${data.detectedLanguage || "Auto-detected"} · Output: ${data.targetLanguage || $("language").value}`;
       }
     );
   }
 
   $("rewrite").addEventListener("click", () => runCopilot("rewrite"));
-  $("grammar").addEventListener("click", () => runCopilot("grammar"));
-  $("summarize").addEventListener("click", () => runCopilot("summarize"));
-  $("bullets").addEventListener("click", () => runCopilot("bullets"));
-  $("table").addEventListener("click", () => runCopilot("table"));
+
+  $("moreActions").addEventListener("click", () => {
+    const menu = $("actionMenu");
+    menu.hidden = !menu.hidden;
+  });
+
+  $("actionMenu").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-mode]");
+    if (!button) return;
+
+    $("actionMenu").hidden = true;
+    runCopilot(button.dataset.mode);
+  });
+
   $("regenerate").addEventListener("click", () => runCopilot("rewrite"));
 
   $("insert").addEventListener("click", () => {
@@ -378,8 +510,10 @@
         "end"
       );
     } else if (savedRange instanceof Range) {
+      activeElement.focus();
       savedRange.deleteContents();
       savedRange.insertNode(document.createTextNode(replacement));
+
       activeElement.dispatchEvent(new InputEvent("input", {
         bubbles: true,
         inputType: "insertText",
@@ -387,7 +521,7 @@
       }));
     }
 
-    $("status").textContent = "Rewrite inserted. Nothing has been sent.";
+    $("status").textContent = "Content inserted. Nothing has been sent.";
     $("result").style.display = "none";
   });
 

@@ -134,18 +134,6 @@ TONE-SPECIFIC INSTRUCTIONS:
 - Preserve the original meaning, facts and intent.
 ` : ""}
 
-${mode === "table" ? `
-TABLE CONVERSION MODE:
-- Convert only the selected text into a clear, readable table.
-- Choose column headings that accurately reflect the information.
-- Put each distinct item or record in its own row.
-- Preserve all important facts, names, dates, numbers and details.
-- Do not invent missing values. Leave cells blank or use "Not specified" when necessary.
-- Do not add information that is not in the selected text.
-- Preserve the original language.
-- Format the table as plain-text columns using Markdown table syntax.
-- Do not add an introductory paragraph or conclusion.
-` : ""}
 ${mode === "bullets" ? `
 BULLET POINT MODE:
 - Convert only the selected text into clear, concise bullet points.
