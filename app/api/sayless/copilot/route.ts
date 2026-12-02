@@ -136,13 +136,18 @@ TONE-SPECIFIC INSTRUCTIONS:
 
 ${mode === "bullets" ? `
 BULLET POINT MODE:
-- Convert only the selected text into clear, concise bullet points.
-- Preserve all important facts, names, dates, figures and decisions.
-- Do not invent or assume information.
-- Keep the original meaning and language.
-- Group related information logically.
-- Return bullet points in the rewritten field, using a new line for each bullet.
-- Do not add an introductory paragraph or unnecessary conclusion.
+- Your task is to convert the selected text into bullet points, NOT to rewrite it as a paragraph.
+- Break the selected text into distinct, meaningful points.
+- Every point MUST start with the bullet character "•".
+- Put every bullet on its own separate line.
+- Return at least two bullets when the selected text contains multiple distinct ideas.
+- Preserve all important facts, names, dates, numbers, decisions and technical details.
+- Do not invent, assume, omit or change information.
+- Keep the original meaning and wording as much as possible.
+- If the user selected a different output language, translate naturally into that language while preserving the meaning.
+- Otherwise, preserve the original language, including Hinglish or mixed-language wording.
+- Return ONLY the bullet points in the rewritten field. No heading, introduction, paragraph or conclusion.
+- Briefly explain in the reasoning field that the selected text was converted into bullet points.
 ` : ""}
 ${mode === "summarize" ? `
 SUMMARIZATION MODE:

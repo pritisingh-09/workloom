@@ -69,12 +69,12 @@
         width: 43px;
         height: 43px;
         border-radius: 15px;
-        border: 1px solid #d9cbea;
-        background: #fff;
+        border: 0;
+        background: transparent;
         color: #8d75bb;
         font-size: 23px;
         cursor: pointer;
-        box-shadow: 0 5px 24px #6e559f40;
+        box-shadow: none;
         display: none;
       }
       #panel {
@@ -153,7 +153,7 @@
       }
       #pip:hover {
         transform:translateY(-2px) scale(1.04);
-        box-shadow:0 8px 22px #6e559f55;
+        box-shadow:none;
       }
       #pip .pip-character { width:39px; height:39px; }
       @keyframes pipFloat {
