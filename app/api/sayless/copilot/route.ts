@@ -23,6 +23,7 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     const {
+      mode = "rewrite",
       selectedText,
       fullMessage,
       beforeText = "",
@@ -93,7 +94,7 @@ ${previousRewrite || "This is the first generation."}
 
 LANGUAGE BRIDGE RULES:
 - Automatically identify the language of the selected text.
-- The user may write in English, Hindi, Hinglish, Marathi, or a mixture.
+- The user may write in English, Hindi, Hinglish, Marathi, Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia, Urdu, Assamese, Spanish, French, German, Portuguese, Italian, Dutch, Japanese, Korean, Chinese, Arabic, Russian, or a mixture.
 - Understand the meaning and intent, including informal expressions.
 - Write the final result naturally in the requested recipient language.
 - Do not translate word-for-word.
@@ -118,9 +119,73 @@ REGENERATION:
   alternative while preserving the same meaning, facts and tone.
 - Do not simply change a few words.
 
+${mode === "rewrite" ? `
+TONE-SPECIFIC INSTRUCTIONS:
+- Casual: Use relaxed, natural, everyday language.
+- Professional: Use polished, respectful workplace language.
+- Social: Use friendly, engaging and conversational language.
+- Assertive: Sound confident and firm without being aggressive.
+- Polite: Be courteous and considerate without becoming vague or overly apologetic.
+- Direct: Get straight to the point while remaining respectful.
+- Emojify: Add a few context-appropriate emojis naturally. Avoid overusing them.
+- Concise: Keep the message brief while preserving essential information.
+- Warm: Use thoughtful, empathetic and personable language.
+- Follow only the selected tone: ${tone}.
+- Preserve the original meaning, facts and intent.
+` : ""}
+
+${mode === "table" ? `
+TABLE CONVERSION MODE:
+- Convert only the selected text into a clear, readable table.
+- Choose column headings that accurately reflect the information.
+- Put each distinct item or record in its own row.
+- Preserve all important facts, names, dates, numbers and details.
+- Do not invent missing values. Leave cells blank or use "Not specified" when necessary.
+- Do not add information that is not in the selected text.
+- Preserve the original language.
+- Format the table as plain-text columns using Markdown table syntax.
+- Do not add an introductory paragraph or conclusion.
+` : ""}
+${mode === "bullets" ? `
+BULLET POINT MODE:
+- Convert only the selected text into clear, concise bullet points.
+- Preserve all important facts, names, dates, figures and decisions.
+- Do not invent or assume information.
+- Keep the original meaning and language.
+- Group related information logically.
+- Return bullet points in the rewritten field, using a new line for each bullet.
+- Do not add an introductory paragraph or unnecessary conclusion.
+` : ""}
+${mode === "summarize" ? `
+SUMMARIZATION MODE:
+- Summarize only the selected text.
+- Preserve all important facts, decisions, names, dates and figures.
+- Do not add information that is not present in the selected text.
+- Make the summary shorter and easier to understand.
+- Use clear, natural language.
+- Do not rewrite the text as a professional message.
+- Preserve the original language unless a different output language is explicitly selected.
+- Return only the summary in the rewritten field.
+- Briefly explain what the summary captures in the reasoning field.
+` : ""}
+${mode === "grammar" ? `
+STRICT GRAMMAR-ONLY MODE:
+- Your only task is proofreading the selected text.
+- Fix incorrect grammar, spelling, punctuation and capitalization.
+- Change the fewest possible words.
+- Keep the original sentence structure and vocabulary.
+- Never improve the writing style or professional tone.
+- Never paraphrase, rephrase, summarize, expand or shorten.
+- Never change conjunctions such as "and", "but" or "or" unless grammatically necessary.
+- Never change the tense unless the original tense is grammatically incorrect.
+- Preserve the original language and any Hinglish or mixed-language wording.
+- If a sentence is already grammatically correct, return it exactly as provided.
+- The reasoning must briefly identify the corrections made.
+` : ""}
+
 Return ONLY valid JSON:
 {
-  "rewritten": "The rewritten selected text",
+  "rewritten": "The corrected or rewritten selected text",
   "reasoning": "One short sentence explaining the improvement",
   "detectedLanguage": "The detected source language"
 }
@@ -160,7 +225,12 @@ Return ONLY valid JSON:
         typeof result.detectedLanguage === "string"
           ? result.detectedLanguage
           : "Auto-detected",
-      targetLanguage,
+      targetLanguage:
+        mode === "grammar"
+          ? (typeof result.detectedLanguage === "string"
+              ? result.detectedLanguage
+              : "Original language preserved")
+          : targetLanguage,
     });
   } catch (error) {
     console.error("SayLess Copilot error:", error);

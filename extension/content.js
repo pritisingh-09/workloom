@@ -11,13 +11,47 @@
   let previousRewrite = "";
 
   const tones = [
-    "Professional", "Friendly", "Assertive",
-    "Direct", "Concise", "Warm"
+    "Casual",
+    "Professional",
+    "Social",
+    "Assertive",
+    "Polite",
+    "Direct",
+    "Emojify",
+    "Concise",
+    "Warm"
   ];
 
   const languages = [
-    "English", "Hindi", "Hinglish", "Marathi",
-    "Spanish", "French", "German"
+    "English",
+    "Hinglish",
+
+    // Indian languages
+    "Hindi",
+    "Marathi",
+    "Bengali",
+    "Tamil",
+    "Telugu",
+    "Kannada",
+    "Malayalam",
+    "Gujarati",
+    "Punjabi",
+    "Odia",
+    "Urdu",
+    "Assamese",
+
+    // International languages
+    "Spanish",
+    "French",
+    "German",
+    "Portuguese",
+    "Italian",
+    "Dutch",
+    "Japanese",
+    "Korean",
+    "Chinese",
+    "Arabic",
+    "Russian"
   ];
 
   const host = document.createElement("div");
@@ -108,6 +142,10 @@
       </select>
 
       <button class="action primary" id="rewrite">✧ Rewrite with context</button>
+      <button class="action secondary" id="grammar" style="width:100%;margin-top:8px">✓ Fix grammar</button>
+      <button class="action secondary" id="summarize" style="width:100%;margin-top:8px">✧ Summarize</button>
+      <button class="action secondary" id="bullets" style="width:100%;margin-top:8px">• Convert to bullets</button>
+      <button class="action secondary" id="table" style="width:100%;margin-top:8px">▦ Convert to table</button>
 
       <div id="result">
         <label>Your rewrite</label>
@@ -230,28 +268,58 @@
     $("panel").style.display = "none";
   });
 
-  async function rewrite() {
+  async function runCopilot(mode = "rewrite") {
     if (!selectedText) return;
 
-    $("rewrite").disabled = true;
-    $("rewrite").textContent = "Finding the right words...";
+    const trigger = mode === "grammar"
+      ? $("grammar")
+      : mode === "summarize"
+        ? $("summarize")
+        : mode === "bullets"
+          ? $("bullets")
+          : mode === "table"
+            ? $("table")
+            : $("rewrite");
+
+    const originalLabel = mode === "grammar"
+      ? "✓ Fix grammar"
+      : mode === "summarize"
+        ? "✧ Summarize"
+        : mode === "bullets"
+          ? "• Convert to bullets"
+          : mode === "table"
+            ? "▦ Convert to table"
+            : "✧ Rewrite with context";
+
+    trigger.disabled = true;
+    trigger.textContent = mode === "grammar"
+      ? "Correcting grammar..."
+      : mode === "summarize"
+        ? "Summarizing..."
+        : mode === "bullets"
+          ? "Creating bullet points..."
+          : mode === "table"
+            ? "Creating table..."
+            : "Finding the right words...";
+
     $("status").textContent = "Pip is thinking ✿";
 
     const payload = {
+      mode,
       selectedText,
       fullMessage,
       beforeText,
       afterText,
       tone: $("tone").value,
       targetLanguage: $("language").value,
-      previousRewrite
+      previousRewrite: mode === "rewrite" ? previousRewrite : ""
     };
 
     chrome.runtime.sendMessage(
       { action: "SAYLESS_REWRITE", payload },
       (response) => {
-        $("rewrite").disabled = false;
-        $("rewrite").textContent = "✧ Rewrite with context";
+        trigger.disabled = false;
+        trigger.textContent = originalLabel;
 
         if (chrome.runtime.lastError) {
           $("status").textContent = chrome.runtime.lastError.message;
@@ -259,23 +327,40 @@
         }
 
         if (!response?.success) {
-          $("status").textContent = response?.error || "Unable to rewrite. Please try again.";
+          $("status").textContent =
+            response?.error || "Unable to process your text. Please try again.";
           return;
         }
 
         const data = response.data;
-        previousRewrite = data.rewritten;
+
+        if (mode === "rewrite") {
+          previousRewrite = data.rewritten;
+        }
+
         $("rewritten").value = data.rewritten;
         $("reason").textContent = data.reasoning || "";
         $("result").style.display = "block";
-        $("status").textContent =
-          `Source: ${data.detectedLanguage || "Auto-detected"} · Output: ${data.targetLanguage || $("language").value}`;
+
+        $("status").textContent = mode === "grammar"
+          ? `Grammar corrected · ${data.detectedLanguage || "Original language preserved"}`
+          : mode === "summarize"
+            ? `Summary ready · ${data.detectedLanguage || "Language detected"}`
+            : mode === "bullets"
+              ? "Bullet points ready"
+              : mode === "table"
+                ? "Table ready"
+                : `Source: ${data.detectedLanguage || "Auto-detected"} · Output: ${data.targetLanguage || $("language").value}`;
       }
     );
   }
 
-  $("rewrite").addEventListener("click", rewrite);
-  $("regenerate").addEventListener("click", rewrite);
+  $("rewrite").addEventListener("click", () => runCopilot("rewrite"));
+  $("grammar").addEventListener("click", () => runCopilot("grammar"));
+  $("summarize").addEventListener("click", () => runCopilot("summarize"));
+  $("bullets").addEventListener("click", () => runCopilot("bullets"));
+  $("table").addEventListener("click", () => runCopilot("table"));
+  $("regenerate").addEventListener("click", () => runCopilot("rewrite"));
 
   $("insert").addEventListener("click", () => {
     const replacement = $("rewritten").value;

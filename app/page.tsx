@@ -94,10 +94,14 @@ export default function Home() {
 
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {products.map((product) => (
-            <article
+            <Link
+              href={product.href}
               key={product.number}
-              className="group flex min-h-[330px] flex-col rounded-2xl border border-[#e9e5dd] bg-white p-7 transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-[#342b48]/5"
+              className="block h-full"
             >
+              <article
+                className="group flex min-h-[330px] h-full flex-col rounded-2xl border border-[#e9e5dd] bg-white p-7 transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-[#342b48]/5"
+              >
               <div className="flex items-center justify-between">
                 <span className="text-sm text-[#aaa49a]">
                   {product.number}
@@ -117,13 +121,11 @@ export default function Home() {
                 {product.description}
               </p>
 
-              <Link
-                href={product.href}
-                className="mt-auto pt-8 text-sm font-medium text-[#51466b] transition group-hover:text-[#9b83c9]"
-              >
-                Explore product <span className="ml-2">↗</span>
-              </Link>
-            </article>
+                <span className="mt-auto pt-8 text-sm font-medium text-[#51466b] transition group-hover:text-[#9b83c9]">
+                  Explore product <span className="ml-2">↗</span>
+                </span>
+              </article>
+            </Link>
           ))}
         </div>
       </section>
