@@ -83,8 +83,10 @@
         right: 24px;
         bottom: 24px;
         width: 350px;
+        height: min(80vh, 760px);
         max-height: 80vh;
         overflow-y: auto;
+        overscroll-behavior: contain;
         padding: 20px;
         border: 1px solid #e8e0ef;
         border-radius: 20px;
@@ -102,8 +104,15 @@
         cursor:grab;
         user-select:none;
         touch-action:none;
-        margin:-4px -4px 0;
-        padding:4px;
+        position:sticky;
+        top:-20px;
+        z-index:10;
+        margin:-20px -20px 14px;
+        padding:14px 20px 12px;
+        background:#faf9f6;
+        border-bottom:1px solid #eee8f3;
+        border-radius:20px 20px 0 0;
+        box-shadow:0 5px 12px #29272008;
       }
       .header:active { cursor:grabbing; }
       .brand-wrap { display:flex; align-items:center; gap:10px; }
@@ -193,7 +202,62 @@
         cursor:pointer;
       }
       .menu-action:hover { background:#f7f4fb; }
-      #actionMenu[hidden] { display:none; }
+      #actionMenu {
+        display:block;
+        max-height:0;
+        opacity:0;
+        overflow:hidden;
+        margin-top:0;
+        padding:0 5px;
+        border:1px solid transparent;
+        border-radius:12px;
+        background:white;
+        transform:translateY(-5px);
+        pointer-events:none;
+        transition:
+          max-height .32s cubic-bezier(.2,.8,.2,1),
+          opacity .22s ease,
+          transform .28s ease,
+          margin .28s ease,
+          padding .28s ease,
+          border-color .28s ease;
+      }
+      #actionMenu.open {
+        max-height:180px;
+        opacity:1;
+        margin-top:7px;
+        padding:5px;
+        border-color:#e4dbea;
+        transform:translateY(0);
+        pointer-events:auto;
+      }
+      .menu-action {
+        display:flex;
+        align-items:center;
+        gap:10px;
+        min-height:38px;
+        text-align:left;
+        padding:10px 12px;
+        border-radius:8px;
+        background:transparent;
+        transition:background .18s ease, transform .18s ease;
+      }
+      .menu-action:hover {
+        background:#f5f0fb;
+        transform:translateX(3px);
+      }
+      .menu-chevron {
+        display:inline-block;
+        transition:transform .25s ease;
+      }
+      #moreActions[aria-expanded="true"] .menu-chevron {
+        transform:rotate(180deg);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #actionMenu, .menu-action, .menu-chevron {
+          transition:none;
+        }
+      }
       .dark { background:#292720; color:white; }
       #result { display:none; margin-top:15px; }
       #reason { margin:8px 0 12px; color:#898278; line-height:1.5; }
@@ -213,9 +277,7 @@
         </div>
         <button class="close" id="close">×</button>
       </div>
-      <p class="muted">A little help finding the right words.</p>
-
-      <label>Selected text</label>
+       <label>Selected text</label>
       <textarea id="selected" readonly></textarea>
 
       <label>Tone</label>
@@ -231,11 +293,13 @@
       <button class="action primary" id="rewrite">✧ Rewrite with context</button>
 
       <button class="action secondary" id="moreActions"
-        style="width:100%;margin-top:8px">
-        More actions <span style="float:right">⌄</span>
+        style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:space-between"
+        aria-expanded="false" aria-controls="actionMenu">
+        <span>More actions</span>
+        <span class="menu-chevron" aria-hidden="true">⌄</span>
       </button>
 
-      <div id="actionMenu" hidden style="margin-top:6px;padding:5px;border:1px solid #e4dbea;border-radius:10px;background:white">
+      <div id="actionMenu" aria-hidden="true">
         <button class="menu-action" data-mode="grammar">Fix grammar</button>
         <button class="menu-action" data-mode="summarize">Summarize</button>
         <button class="menu-action" data-mode="bullets">Convert to bullets</button>
@@ -298,10 +362,35 @@
     }
 
     const range = selection.getRangeAt(0);
-    const parent = range.commonAncestorContainer;
-    const editable = parent.nodeType === 1
-      ? parent.closest?.('[contenteditable="true"]')
-      : parent.parentElement?.closest('[contenteditable="true"]');
+
+    function findEditable(node) {
+      let current = node?.nodeType === 1
+        ? node
+        : node?.parentElement;
+
+      while (current && current !== document.documentElement) {
+        const value = current.getAttribute("contenteditable");
+
+        if (
+          value === "true" ||
+          value === "" ||
+          value === "plaintext-only"
+        ) {
+          return current;
+        }
+
+        if (value === "false") return null;
+
+        current = current.parentElement;
+      }
+
+      return null;
+    }
+
+    const editable =
+      findEditable(range.startContainer) ||
+      findEditable(range.endContainer) ||
+      findEditable(range.commonAncestorContainer);
 
     if (!editable) return null;
 
@@ -325,35 +414,55 @@
     return { text: selectedText, x: rect.left, y: rect.bottom + 8 };
   }
 
-  document.addEventListener("mouseup", () => {
-    setTimeout(() => {
-      const details = getSelectionDetails();
-      if (!details) {
-        hidePip();
-        return;
-      }
+  function refreshSelection() {
+    const details = getSelectionDetails();
 
-      selectedText = details.text;
-      $("selected").value = selectedText;
-      $("result").style.display = "none";
-      $("status").textContent = "";
-      previousRewrite = "";
-      showPip(details.x, details.y);
-    }, 80);
-  }, true);
-
-  document.addEventListener("keyup", (event) => {
-    if (["Shift", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
-      const details = getSelectionDetails();
-      if (details) {
-        selectedText = details.text;
-        $("selected").value = selectedText;
-        showPip(details.x, details.y);
-      }
+    if (!details) {
+      if ($("panel").style.display !== "block") hidePip();
+      return;
     }
-  }, true);
 
-  $("pip").addEventListener("click", () => {
+    selectedText = details.text;
+    $("selected").value = selectedText;
+    $("result").style.display = "none";
+    $("status").textContent = "";
+    previousRewrite = "";
+    showPip(details.x, details.y);
+  }
+
+  let selectionCheckPending = false;
+
+  function scheduleSelectionCheck() {
+    if (selectionCheckPending) return;
+    selectionCheckPending = true;
+
+    setTimeout(() => {
+      selectionCheckPending = false;
+      refreshSelection();
+    }, 40);
+  }
+
+  // Mouse selection
+  document.addEventListener("mouseup", scheduleSelectionCheck, true);
+
+  // Keyboard selection, including Ctrl+A, Cmd+A, Shift+Arrow,
+  // Ctrl+Shift+Arrow and other keyboard selection shortcuts.
+  document.addEventListener("keyup", scheduleSelectionCheck, true);
+
+  // Also catch selection changes made by browser and editor shortcuts.
+  document.addEventListener("selectionchange", scheduleSelectionCheck, true);
+
+  // Preserve the editor selection when Pip is pressed.
+  // Preventing the default pointer action stops Gmail from collapsing
+  // the selection before the click handler can open the panel.
+  $("pip").addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  $("pip").addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
     $("panel").style.display = "block";
     hidePip();
   });
@@ -422,9 +531,9 @@
       : "More actions";
 
     trigger.disabled = true;
-    trigger.textContent = mode === "rewrite"
-      ? "Finding the right words..."
-      : "Processing...";
+    if (mode === "rewrite") {
+      trigger.textContent = "Finding the right words...";
+    }
 
     $("status").textContent = "Pip is thinking ✿";
 
@@ -443,7 +552,9 @@
       { action: "SAYLESS_REWRITE", payload },
       (response) => {
         trigger.disabled = false;
-        trigger.textContent = originalLabel;
+        if (mode === "rewrite") {
+          trigger.textContent = originalLabel;
+        }
 
         if (chrome.runtime.lastError) {
           $("status").textContent = chrome.runtime.lastError.message;
@@ -481,14 +592,20 @@
 
   $("moreActions").addEventListener("click", () => {
     const menu = $("actionMenu");
-    menu.hidden = !menu.hidden;
+    const isOpen = menu.classList.toggle("open");
+
+    $("moreActions").setAttribute("aria-expanded", String(isOpen));
+    menu.setAttribute("aria-hidden", String(!isOpen));
   });
 
   $("actionMenu").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-mode]");
     if (!button) return;
 
-    $("actionMenu").hidden = true;
+    $("actionMenu").classList.remove("open");
+    $("moreActions").setAttribute("aria-expanded", "false");
+    $("actionMenu").setAttribute("aria-hidden", "true");
+
     runCopilot(button.dataset.mode);
   });
 
@@ -496,33 +613,77 @@
 
   $("insert").addEventListener("click", () => {
     const replacement = $("rewritten").value;
-    if (!replacement || !activeElement) return;
 
-    if (
-      activeElement instanceof HTMLTextAreaElement ||
-      activeElement instanceof HTMLInputElement
-    ) {
-      activeElement.focus();
-      activeElement.setRangeText(
-        replacement,
-        savedRange.start,
-        savedRange.end,
-        "end"
-      );
-    } else if (savedRange instanceof Range) {
-      activeElement.focus();
-      savedRange.deleteContents();
-      savedRange.insertNode(document.createTextNode(replacement));
-
-      activeElement.dispatchEvent(new InputEvent("input", {
-        bubbles: true,
-        inputType: "insertText",
-        data: replacement
-      }));
+    if (!replacement || !activeElement || !activeElement.isConnected || !savedRange) {
+      $("status").textContent = "Please select the original text again before inserting.";
+      return;
     }
 
-    $("status").textContent = "Content inserted. Nothing has been sent.";
-    $("result").style.display = "none";
+    try {
+      if (
+        activeElement instanceof HTMLTextAreaElement ||
+        activeElement instanceof HTMLInputElement
+      ) {
+        const { start, end } = savedRange;
+
+        if (
+          typeof start !== "number" ||
+          typeof end !== "number" ||
+          start < 0 ||
+          end < start
+        ) {
+          throw new Error("The original text selection is no longer available.");
+        }
+
+        activeElement.focus();
+        activeElement.setRangeText(replacement, start, end, "end");
+        activeElement.dispatchEvent(new Event("input", { bubbles: true }));
+        activeElement.dispatchEvent(new Event("change", { bubbles: true }));
+
+      } else if (savedRange instanceof Range) {
+        if (
+          !savedRange.startContainer.isConnected ||
+          !savedRange.endContainer.isConnected
+        ) {
+          throw new Error("The original text selection is no longer available.");
+        }
+
+        activeElement.focus();
+
+        const range = savedRange.cloneRange();
+        range.deleteContents();
+
+        const textNode = document.createTextNode(replacement);
+        range.insertNode(textNode);
+
+        const selection = window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          const cursor = document.createRange();
+          cursor.setStartAfter(textNode);
+          cursor.collapse(true);
+          selection.addRange(cursor);
+        }
+
+        activeElement.dispatchEvent(new InputEvent("input", {
+          bubbles: true,
+          inputType: "insertText",
+          data: replacement
+        }));
+
+      } else {
+        throw new Error("This editor does not support direct text insertion.");
+      }
+
+      $("status").textContent = "Content inserted. Nothing has been sent.";
+      $("result").style.display = "none";
+
+    } catch (error) {
+      $("status").textContent =
+        error instanceof Error
+          ? error.message
+          : "Unable to insert the rewrite. Please try again.";
+    }
   });
 
   $("copy").addEventListener("click", async () => {

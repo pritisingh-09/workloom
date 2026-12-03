@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SayLess Pip</title>
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
 
     body {
       width: 320px;
@@ -25,52 +27,7 @@
       color: #898278;
       font-size: 12px;
       line-height: 1.6;
-      margin: 8px 0 22px;
-    }
-
-    .status-card {
-      padding: 15px;
-      border: 1px solid #e4dbea;
-      border-radius: 12px;
-      background: white;
-    }
-
-    .status-heading {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: #62a77b;
-    }
-
-    .status-description {
-      margin: 9px 0 0;
-      color: #898278;
-      font-size: 11px;
-      line-height: 1.6;
-    }
-
-    .server {
-      margin-top: 12px;
-      padding-top: 11px;
-      border-top: 1px solid #eee9f1;
-      color: #8068a9;
-      font-size: 11px;
-      word-break: break-all;
-    }
-
-    .note {
-      margin-top: 17px;
-      color: #898278;
-      font-size: 11px;
-      line-height: 1.6;
+      margin: 8px 0 0;
     }
   </style>
 </head>
@@ -80,24 +37,5 @@
   <p class="subtitle">
     Your AI communication copilot, wherever you work.
   </p>
-
-  <div class="status-card">
-    <div class="status-heading">
-      <span class="dot"></span>
-      <span>Production server configured</span>
-    </div>
-
-    <p class="status-description">
-      Pip is set up to use your Workloom AI backend. No manual connection is needed.
-    </p>
-
-    <div class="server" id="server"></div>
-  </div>
-
-  <p class="note">
-    Your Gemini API key stays securely on the Workloom server. Your extension does not store it.
-  </p>
-
-  <script src="popup.js"></script>
 </body>
 </html>
