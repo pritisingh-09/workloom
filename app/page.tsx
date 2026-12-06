@@ -8,7 +8,7 @@ const products = [
     description:
       "Turn scattered thoughts into clear, confident and context-aware professional messages.",
     href: "/sayless/extension",
-    status: "Building now",
+    status: "Live",
   },
   {
     number: "02",
@@ -21,7 +21,7 @@ const products = [
   },
   {
     number: "03",
-    name: "Skill Swap",
+    name: "SkillSwap",
     category: "AI SKILL EXCHANGE",
     description:
       "Discover people to exchange skills with through intelligent matching and collaborative learning.",
@@ -35,6 +35,15 @@ const products = [
     description:
       "Find gaps, ambiguity and missing details in your project briefs before execution begins.",
     href: "/brief-checker",
+    status: "Coming soon",
+  },
+  {
+    number: "05",
+    name: "AllyRoom",
+    category: "AI-DRIVEN COLLABORATION",
+    description:
+      "A centralized platform to host campaigns, manage projects, share resources, and build partnerships.",
+    href: "/allyroom",
     status: "Coming soon",
   },
 ];
@@ -88,7 +97,7 @@ export default function Home() {
             </h2>
           </div>
           <span className="hidden text-sm text-[#99948b] sm:block">
-            04 products
+            05 products
           </span>
         </div>
 
