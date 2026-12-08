@@ -1,8 +1,79 @@
 
 import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
 import mammoth from "mammoth";
 import AdmZip from "adm-zip";
 import * as XLSX from "xlsx";
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+});
+
+async function analyseImage(fileName: string, buffer: Buffer) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("Gemini API key is not configured. Image analysis is unavailable.");
+  }
+
+  const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
+
+  const mimeTypes: Record<string, string> = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+  };
+
+  const mimeType = mimeTypes[extension];
+
+  if (!mimeType) {
+    throw new Error("Unsupported image format.");
+  }
+
+  const response = await ai.models.generateContent({
+    model: "gemini-3.5-flash-lite",
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            text: `Analyse this image for a product usability testing exercise.
+
+File name: ${fileName}
+
+Describe only what is visibly present. Pay particular attention to:
+- Screens, pages, interfaces and UI components
+- Navigation, buttons, forms, labels and visible text
+- Layout, hierarchy, spacing, visual consistency and accessibility cues
+- Error messages, empty states, confusing elements or potential usability barriers
+- Any visible workflow or product context
+
+If this is not a product interface, describe its actual contents accurately.
+Do not invent text, interactions, functionality or details that cannot be seen.
+Clearly distinguish observations from potential usability concerns.
+Return a concise but useful structured description for an AI product usability simulation.`,
+          },
+          {
+            inlineData: {
+              mimeType,
+              data: buffer.toString("base64"),
+            },
+          },
+        ],
+      },
+    ],
+    config: {
+      temperature: 0.2,
+    },
+  });
+
+  const description = response.text?.trim();
+
+  if (!description) {
+    throw new Error(`Gemini could not analyse ${fileName}.`);
+  }
+
+  return cleanText(description);
+}
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -123,14 +194,15 @@ async function extractDocument(
   }
 
   if ([".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
+    const description = await analyseImage(fileName, buffer);
+
     return [
       {
         fileName,
         fileType: extension.slice(1).toUpperCase(),
-        status: "image_pending",
-        extractedText: "",
-        message:
-          "Image selected successfully. Visual analysis will be connected to Gemini in the next implementation step.",
+        status: "processed",
+        extractedText: `VISUAL IMAGE ANALYSIS:\n${description}`,
+        message: "Image successfully analysed by Gemini.",
       },
     ];
   }

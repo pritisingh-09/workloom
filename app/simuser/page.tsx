@@ -201,20 +201,6 @@ export default function SimUserPage() {
 
         uploadedContent = uploadData.extractedText || "";
 
-        // Images are uploaded and identified, but visual analysis
-        // will be implemented separately.
-        if (uploadData.images?.length > 0) {
-          uploadedContent += `
-
-IMAGE FILES:
-${uploadData.images
-  .map((image: { name?: string }) => image.name || "Uploaded image")
-  .join(", ")}
-
-Note: These image files were uploaded but have not yet undergone visual analysis.
-Do not infer their visual contents.
-`;
-        }
       }
 
       // STEP 2: Inspect the website using Playwright.
@@ -323,11 +309,35 @@ Do not infer their visual contents.
   }
 
   function resetSimulation() {
+    // Clear simulation results.
     setSimulation(null);
     setReport(null);
+
+    // Clear all product inputs.
+    setProductName("");
+    setProductUrl("");
+    setSelectedFiles([]);
+    setProductDescription("");
+    setTargetAudience("");
+    setTask("");
+
+    // Reset persona configuration.
+    setPersonaMode("3");
+    setCustomCount("3");
+    setCustomPersonas([]);
+
+    // Reset UI state.
     setError("");
     setActiveTab("overview");
     setActivePersona(0);
+    setLoading(false);
+    setReportLoading(false);
+
+    // Clear the native file input.
+    const fileInput = document.querySelector('input[type="file"]');
+    if (fileInput instanceof HTMLInputElement) {
+      fileInput.value = "";
+    }
   }
 
   function downloadReport() {
