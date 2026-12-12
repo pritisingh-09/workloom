@@ -41,6 +41,29 @@ type UsabilityIssue = {
   recommendation: string;
 };
 
+type RequirementCoverageStatus =
+  | "Covered"
+  | "Partially covered"
+  | "Not covered"
+  | "Needs validation";
+
+type RequirementAnalysis = {
+  summary: string;
+  keyRequirements: string[];
+  ambiguities: string[];
+  missingRequirements: string[];
+  conflicts: string[];
+  edgeCases: string[];
+};
+
+type RequirementCoverage = {
+  requirement: string;
+  coverage: RequirementCoverageStatus;
+  scenarioLink: string;
+  evidenceBasis: string;
+  risk: string;
+};
+
 type Simulation = {
   productName: string;
   testObjective: string;
@@ -49,6 +72,9 @@ type Simulation = {
   issues: UsabilityIssue[];
   recommendations: string[];
   limitations: string;
+  requirementAnalysis?: RequirementAnalysis;
+  requirementCoverage?: RequirementCoverage[];
+  evidenceBasis?: "Documents only" | "Documents and website" | "Website only" | "Product description only";
 };
 
 type PageLink = {
@@ -219,11 +245,69 @@ function isValidSimulation(data: any): data is Simulation {
 
   if (!validIssues) return false;
 
-  return (
-    Array.isArray(data.recommendations) &&
-    data.recommendations.every(
-      (item: any) => typeof item === "string"
-    )
+  if (
+    !Array.isArray(data.recommendations) ||
+    !data.recommendations.every((item: any) => typeof item === "string")
+  ) {
+    return false;
+  }
+
+  // Optional for backwards compatibility with previously saved simulations.
+  if (data.requirementAnalysis !== undefined) {
+    const analysis = data.requirementAnalysis;
+    if (
+      !analysis ||
+      typeof analysis.summary !== "string" ||
+      !isStringArray(analysis.keyRequirements) ||
+      !isStringArray(analysis.ambiguities) ||
+      !isStringArray(analysis.missingRequirements) ||
+      !isStringArray(analysis.conflicts) ||
+      !isStringArray(analysis.edgeCases)
+    ) return false;
+  }
+
+  if (data.requirementCoverage !== undefined) {
+    if (
+      !Array.isArray(data.requirementCoverage) ||
+      !data.requirementCoverage.every((item: any) =>
+        item &&
+        typeof item.requirement === "string" &&
+        ["Covered", "Partially covered", "Not covered", "Needs validation"].includes(item.coverage) &&
+        typeof item.scenarioLink === "string" &&
+        typeof item.evidenceBasis === "string" &&
+        typeof item.risk === "string"
+      )
+    ) return false;
+  }
+
+  if (
+    data.evidenceBasis !== undefined &&
+    !["Documents only", "Documents and website", "Website only", "Product description only"].includes(data.evidenceBasis)
+  ) return false;
+
+  return true;
+}
+
+function hasCompleteRequirementAnalysis(data: any): boolean {
+  return Boolean(
+    data &&
+    data.requirementAnalysis &&
+    typeof data.requirementAnalysis.summary === "string" &&
+    isStringArray(data.requirementAnalysis.keyRequirements) &&
+    isStringArray(data.requirementAnalysis.ambiguities) &&
+    isStringArray(data.requirementAnalysis.missingRequirements) &&
+    isStringArray(data.requirementAnalysis.conflicts) &&
+    isStringArray(data.requirementAnalysis.edgeCases) &&
+    Array.isArray(data.requirementCoverage) &&
+    data.requirementCoverage.every((item: any) =>
+      item &&
+      typeof item.requirement === "string" &&
+      ["Covered", "Partially covered", "Not covered", "Needs validation"].includes(item.coverage) &&
+      typeof item.scenarioLink === "string" &&
+      typeof item.evidenceBasis === "string" &&
+      typeof item.risk === "string"
+    ) &&
+    ["Documents only", "Documents and website", "Website only", "Product description only"].includes(data.evidenceBasis)
   );
 }
 
@@ -573,8 +657,8 @@ export async function POST(request: Request) {
         !productName.trim() ||
         productName.length > 200 ||
         typeof productDescription !== "string" ||
-        !productDescription.trim() ||
         productDescription.length > 5000 ||
+        (!productDescription.trim() && !uploadedContent.trim()) ||
         typeof targetAudience !== "string" ||
         !targetAudience.trim() ||
         targetAudience.length > 2000 ||
@@ -854,6 +938,52 @@ Use "Partially completed" when some relevant steps are supported by evidence but
 
 Use "Not completed" when the available evidence indicates that the task cannot be completed or there is insufficient progress.
 
+REQUIREMENT ANALYSIS:
+
+Analyse the uploaded product documents as product evidence, not merely as background context.
+
+Extract and classify:
+- Key requirements: explicitly documented features, behaviours, business rules, constraints, user roles and acceptance criteria.
+- Ambiguities: requirements whose meaning, expected behaviour or acceptance criteria are unclear.
+- Missing requirements: information needed to define or test the requested workflow but not specified in the supplied material.
+- Conflicts: contradictory statements between requirements or between documented requirements and inspected website evidence.
+- Edge cases: unusual, boundary, failure, recovery and alternative scenarios that should be clarified or tested.
+
+Rules:
+1. Never invent requirements and present them as documented facts.
+2. Clearly distinguish an explicitly documented requirement from an assumption or recommendation.
+3. Do not classify every absent detail as a defect. Explain why it matters to the requested task.
+4. If no document content is supplied, derive only cautious observations from the product description and label the analysis accordingly.
+5. If both documents and website evidence are supplied, compare them and identify discrepancies for investigation. Website visibility does not prove that a feature works.
+6. Do not claim that a requirement has been validated merely because it appears in a document or on a page.
+
+REQUIREMENT-TO-SCENARIO COVERAGE:
+
+For each task-relevant requirement, create a coverage entry:
+- requirement: the requirement being assessed.
+- coverage: "Covered", "Partially covered", "Not covered", or "Needs validation".
+- scenarioLink: explain how the current scenario relates to the requirement.
+- evidenceBasis: identify whether the statement comes from a document, inspected website evidence, product description, or an assumption.
+- risk: explain the user or product risk if the requirement is unclear, absent or unverified.
+
+Coverage rules:
+1. Assess coverage only within the current scenario. Do not imply that one scenario validates the entire product.
+2. "Covered" means the scenario and available evidence address the requirement; it does not mean an untested interaction works.
+3. Use "Needs validation" when the required behaviour depends on an untested action or unavailable evidence.
+4. Use "Not covered" when the scenario does not address the requirement.
+5. Map acceptance criteria to relevant journey steps where possible.
+6. Do not fabricate acceptance criteria, test results or evidence.
+
+EVIDENCE BASIS:
+
+Set evidenceBasis to exactly one of:
+- "Documents only"
+- "Documents and website"
+- "Website only"
+- "Product description only"
+
+Choose the value based on the evidence actually supplied. If there is no website inspection, do not imply that the interface was inspected. If documents are supplied without website evidence, use "Documents only".
+
 SIMULATION ANALYSIS:
 
 Identify potential usability issues across the simulated journeys.
@@ -923,7 +1053,25 @@ Use this exact structure:
     }
   ],
   "recommendations": ["string"],
-  "limitations": "string"
+  "limitations": "string",
+  "requirementAnalysis": {
+    "summary": "string",
+    "keyRequirements": ["string"],
+    "ambiguities": ["string"],
+    "missingRequirements": ["string"],
+    "conflicts": ["string"],
+    "edgeCases": ["string"]
+  },
+  "requirementCoverage": [
+    {
+      "requirement": "string",
+      "coverage": "Needs validation",
+      "scenarioLink": "string",
+      "evidenceBasis": "string",
+      "risk": "string"
+    }
+  ],
+  "evidenceBasis": "Documents only"
 }
 
 FINAL CHECKS:
@@ -931,7 +1079,13 @@ FINAL CHECKS:
 - Return exactly ${personaCount} personas.
 - Include all custom personas first and preserve their order.
 - Return exactly ${aiPersonaCount} AI-generated personas after them.
+- If ${aiPersonaCount} is zero, return no AI-generated personas.
+- Never add extra personas to fill space when all requested personas are custom.
 - Give every persona at least 3 journey steps.
+- Include requirementAnalysis with all six required fields.
+- Include requirementCoverage as an array, even when it is empty.
+- Include evidenceBasis using one of the four exact allowed values.
+- Keep requirement coverage scoped to the current scenario.
 - Use unique IDs: persona-1, persona-2, persona-3, and so on.
 - Use source "custom" for supplied personas and "ai" for generated personas.
 - Include potential issues and actionable recommendations.
@@ -979,11 +1133,11 @@ FINAL CHECKS:
         );
       }
 
-      if (!isValidSimulation(simulation)) {
+      if (!isValidSimulation(simulation) || !hasCompleteRequirementAnalysis(simulation)) {
         return NextResponse.json(
           {
             error:
-              "The generated simulation did not match the expected format. Please try again.",
+              "The generated simulation did not include a valid requirement analysis. Please try generating the simulation again.",
           },
           { status: 502 }
         );
