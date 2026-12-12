@@ -29,6 +29,54 @@
       line-height: 1.6;
       margin: 8px 0 0;
     }
+
+    label {
+      display: block;
+      margin: 18px 0 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #e4dbea;
+      border-radius: 10px;
+      background: #ffffff;
+      color: #292720;
+      font: 13px Arial, sans-serif;
+    }
+
+    button {
+      width: 100%;
+      margin-top: 12px;
+      padding: 12px;
+      border: 0;
+      border-radius: 10px;
+      background: #8d75bb;
+      color: #ffffff;
+      font: 600 12px Arial, sans-serif;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #765da8;
+    }
+
+    .hint {
+      margin: 10px 0 0;
+      color: #898278;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    #status {
+      margin: 10px 0 0;
+      color: #8d75bb;
+      font-size: 11px;
+      line-height: 1.6;
+      min-height: 16px;
+    }
   </style>
 </head>
 <body>
@@ -37,5 +85,25 @@
   <p class="subtitle">
     Your AI communication copilot, wherever you work.
   </p>
+
+  <label for="server">Workloom server URL</label>
+  <input
+    id="server"
+    type="url"
+    spellcheck="false"
+    autocomplete="off"
+    placeholder="https://workloom-psi.vercel.app"
+  />
+
+  <button id="save" type="button">Save server</button>
+
+  <p id="status" role="status"></p>
+
+  <p class="hint">
+    Paste the URL of your running Workloom server. Use
+    http://localhost:3000 when you run it locally.
+  </p>
+
+  <script src="popup.js"></script>
 </body>
 </html>

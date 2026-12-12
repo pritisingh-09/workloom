@@ -29,6 +29,103 @@ type ChatMessage = {
   };
 };
 
+// Copied messages need to paste cleanly into WhatsApp, Flock, Slack and email,
+// so any markdown that slips through is stripped before it reaches the clipboard.
+function toPlainText(text: string) {
+  return text
+    .replace(/```[a-z]*\n?/gi, "")
+    .replace(/^ {0,3}#{1,6}\s+/gm, "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^[ \t]*[*+]\s+/gm, "- ")
+    .trim();
+}
+
+async function writeClipboard(text: string) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to the manual copy path used on non-secure origins.
+    }
+  }
+
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    document.body.removeChild(area);
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
+// Email and Gmail messages start with a "Subject:" line. Gmail keeps the subject
+// in its own field, so the subject line is split out and copied separately from
+// the body instead of being pasted into the message body.
+function splitSubject(text: string) {
+  const lines = text.split("\n");
+  const firstIndex = lines.findIndex((line) => line.trim() !== "");
+
+  if (firstIndex === -1) return { subject: "", body: text };
+
+  const match = lines[firstIndex].match(/^[ \t]*subject[ \t]*:[ \t]*(.+)$/i);
+
+  if (!match) return { subject: "", body: text };
+
+  return {
+    subject: match[1].trim(),
+    body: lines.slice(firstIndex + 1).join("\n").trim(),
+  };
+}
+
+type CopyActionsProps = {
+  message: string;
+  label: string;
+  copied: boolean;
+  copiedText: string;
+  onCopy: (text: string) => void;
+  className: string;
+};
+
+function CopyActions({
+  message,
+  label,
+  copied,
+  copiedText,
+  onCopy,
+  className,
+}: CopyActionsProps) {
+  const { subject, body } = splitSubject(message);
+
+  if (!subject) {
+    return (
+      <button onClick={() => onCopy(message)} className={className}>
+        {copied && copiedText === message ? "Copied ✓" : label}
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button onClick={() => onCopy(subject)} className={className}>
+        {copied && copiedText === subject ? "Copied ✓" : "Copy subject"}
+      </button>
+      <button onClick={() => onCopy(body)} className={className}>
+        {copied && copiedText === body ? "Copied ✓" : "Copy email body"}
+      </button>
+    </div>
+  );
+}
+
 export default function NewConversationPage() {
   const [thought, setThought] = useState("");
   const [recipient, setRecipient] = useState("Manager");
@@ -115,6 +212,9 @@ export default function NewConversationPage() {
             recommendedMessage: editedMessage,
           },
           chatHistory,
+          recipient,
+          format,
+          tone,
         }),
       });
 
@@ -167,20 +267,22 @@ export default function NewConversationPage() {
   }
 
   async function copyMessage(message: string) {
-    try {
-      await navigator.clipboard.writeText(message);
-      setCopied(true);
-      setCopiedText(message);
+    const copied = await writeClipboard(toPlainText(message));
 
-      setTimeout(() => {
-        setCopied(false);
-        setCopiedText("");
-      }, 2000);
-    } catch {
+    if (!copied) {
       setError(
         "Unable to copy automatically. Please select and copy the message."
       );
+      return;
     }
+
+    setCopied(true);
+    setCopiedText(message);
+
+    setTimeout(() => {
+      setCopied(false);
+      setCopiedText("");
+    }, 2000);
   }
 
   return (
@@ -198,7 +300,7 @@ export default function NewConversationPage() {
         </p>
 
         <h1 className="mt-4 text-3xl font-medium tracking-tight sm:text-4xl">
-          Let's think this through.
+          Let&apos;s think this through.
         </h1>
 
         <p className="mt-3 max-w-2xl text-sm leading-7 text-[#77736d]">
@@ -212,7 +314,7 @@ export default function NewConversationPage() {
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f2eef8] text-sm font-medium text-[#8d75bb]">
             01
           </span>
-          <h2 className="text-lg font-medium">Tell us what's happening</h2>
+          <h2 className="text-lg font-medium">Tell us what&apos;s happening</h2>
         </div>
 
         <p className="mt-4 text-sm leading-6 text-[#77736d]">
@@ -257,12 +359,25 @@ export default function NewConversationPage() {
               onChange={(e) => setFormat(e.target.value)}
               className="mt-2 w-full rounded-xl border border-[#e9e5dd] bg-white p-3 text-sm outline-none focus:border-[#9b83c9]"
             >
-              <option>Slack message</option>
-              <option>Email</option>
-              <option>Meeting update</option>
-              <option>In-person conversation</option>
-              <option>Phone call</option>
-              <option>Documentation</option>
+              <optgroup label="Messaging apps">
+                <option>WhatsApp message</option>
+                <option>Flock message</option>
+                <option>Slack message</option>
+                <option>Microsoft Teams message</option>
+                <option>Telegram message</option>
+                <option>SMS</option>
+              </optgroup>
+              <optgroup label="Written">
+                <option>Email</option>
+                <option>Gmail</option>
+                <option>LinkedIn message</option>
+                <option>Documentation</option>
+              </optgroup>
+              <optgroup label="Spoken">
+                <option>Meeting update</option>
+                <option>In-person conversation</option>
+                <option>Phone call</option>
+              </optgroup>
             </select>
           </div>
 
@@ -324,7 +439,7 @@ export default function NewConversationPage() {
             <p className="text-xs font-medium tracking-wider text-[#8d75bb]">
               01 / SITUATION
             </p>
-            <h3 className="mt-3 font-medium">What's really happening</h3>
+            <h3 className="mt-3 font-medium">What&apos;s really happening</h3>
             <p className="mt-2 text-sm leading-7 text-[#77736d]">
               {playbook.situationSummary}
             </p>
@@ -376,30 +491,30 @@ export default function NewConversationPage() {
               className="mt-5 w-full resize-y rounded-xl border border-[#e9e5dd] bg-[#faf9f6] p-4 text-sm leading-7 outline-none focus:border-[#9b83c9]"
             />
 
-            <button
-              onClick={() => copyMessage(editedMessage)}
+            <CopyActions
+              message={editedMessage}
+              label="Copy recommended message"
+              copied={copied}
+              copiedText={copiedText}
+              onCopy={copyMessage}
               className="mt-4 rounded-full bg-[#292720] px-5 py-3 text-sm font-medium text-white hover:bg-[#514b40]"
-            >
-              {copied && copiedText === editedMessage
-                ? "Copied ✓"
-                : "Copy recommended message"}
-            </button>
+            />
 
             <div className="mt-7 border-t border-[#e9e5dd] pt-6">
               <h3 className="font-medium">Alternative message</h3>
 
-              <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[#77736d]">
+              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-[#77736d]">
                 {playbook.alternativeMessage}
               </p>
 
-              <button
-                onClick={() => copyMessage(playbook.alternativeMessage)}
+              <CopyActions
+                message={playbook.alternativeMessage}
+                label="Copy alternative ↗"
+                copied={copied}
+                copiedText={copiedText}
+                onCopy={copyMessage}
                 className="mt-3 text-sm font-medium text-[#8d75bb] hover:text-[#6e559f]"
-              >
-                {copied && copiedText === playbook.alternativeMessage
-                  ? "Copied ✓"
-                  : "Copy alternative ↗"}
-              </button>
+              />
             </div>
           </div>
 
@@ -461,12 +576,12 @@ export default function NewConversationPage() {
               </div>
 
               <p className="mt-4 text-sm leading-6 text-[#77736d]">
-                Add context, ask a question, or tell me what you'd like to
-                change. I'll keep your playbook in mind.
+                Add context, ask a question, or tell me what you&apos;d like to
+                change. I&apos;ll keep your playbook in mind.
               </p>
             </div>
 
-            <div className="max-h-[600px] space-y-4 overflow-y-auto p-5 sm:p-6">
+            <div className="max-h-[65vh] space-y-4 overflow-y-auto p-5 sm:max-h-[600px] sm:p-6">
               {chatHistory.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-[#d9cbea] bg-[#faf9f6] p-5">
                   <p className="text-sm font-medium">
@@ -502,7 +617,7 @@ export default function NewConversationPage() {
                 >
                   <div className="max-w-[92%] space-y-3">
                     <div
-                      className={`whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${
+                      className={`whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-7 ${
                         message.role === "user"
                           ? "bg-[#8d75bb] text-white"
                           : "border border-[#e9e5dd] bg-[#faf9f6] text-[#24231f]"
@@ -525,25 +640,21 @@ export default function NewConversationPage() {
                                 </span>
                               </div>
 
-                              <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[#24231f]">
+                              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-[#24231f]">
                                 {message.messageUpdates.recommendedMessage}
                               </p>
 
-                              <button
-                                onClick={() =>
-                                  copyMessage(
-                                    message.messageUpdates!
-                                      .recommendedMessage!
-                                  )
+                              <CopyActions
+                                message={
+                                  message.messageUpdates!
+                                    .recommendedMessage!
                                 }
+                                label="Copy recommended message"
+                                copied={copied}
+                                copiedText={copiedText}
+                                onCopy={copyMessage}
                                 className="mt-4 rounded-full bg-[#292720] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#514b40]"
-                              >
-                                {copied &&
-                                copiedText ===
-                                  message.messageUpdates.recommendedMessage
-                                  ? "Copied ✓"
-                                  : "Copy recommended message"}
-                              </button>
+                              />
                             </div>
                           )}
 
@@ -558,25 +669,21 @@ export default function NewConversationPage() {
                                 </span>
                               </div>
 
-                              <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[#24231f]">
+                              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-[#24231f]">
                                 {message.messageUpdates.alternativeMessage}
                               </p>
 
-                              <button
-                                onClick={() =>
-                                  copyMessage(
-                                    message.messageUpdates!
-                                      .alternativeMessage!
-                                  )
+                              <CopyActions
+                                message={
+                                  message.messageUpdates!
+                                    .alternativeMessage!
                                 }
+                                label="Copy alternative message"
+                                copied={copied}
+                                copiedText={copiedText}
+                                onCopy={copyMessage}
                                 className="mt-4 rounded-full border border-[#d9cbea] px-4 py-2.5 text-xs font-medium text-[#8d75bb] transition hover:bg-[#f2eef8]"
-                              >
-                                {copied &&
-                                copiedText ===
-                                  message.messageUpdates.alternativeMessage
-                                  ? "Copied ✓"
-                                  : "Copy alternative message"}
-                              </button>
+                              />
                             </div>
                           )}
                         </div>

@@ -45,14 +45,19 @@ export async function POST(request: Request) {
     }
 
     if (
-      typeof fullMessage !== "string" ||
-      fullMessage.length > 10000
+      fullMessage !== undefined &&
+      (typeof fullMessage !== "string" || fullMessage.length > 10000)
     ) {
       return NextResponse.json(
         { error: "The message context is too long." },
         { status: 400 }
       );
     }
+
+    const contextMessage =
+      typeof fullMessage === "string" && fullMessage.trim()
+        ? fullMessage
+        : selectedText;
 
     const apiKey = process.env.GEMINI_API_KEY;
 
@@ -72,7 +77,7 @@ Your task is to rewrite ONLY the selected text while understanding
 the full message and surrounding context.
 
 FULL MESSAGE FROM THE USER:
-${fullMessage}
+${contextMessage}
 
 TEXT BEFORE THE SELECTION:
 ${beforeText}

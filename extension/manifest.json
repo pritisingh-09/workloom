@@ -1,10 +1,15 @@
 {
   "manifest_version": 3,
   "name": "SayLess – Pip",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Your AI communication copilot, wherever you work.",
+  "permissions": ["storage"],
   "host_permissions": [
-    "https://workloom-psi.vercel.app/*"
+    "https://workloom-psi.vercel.app/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"
