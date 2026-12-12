@@ -26,7 +26,7 @@ const products = [
     description:
       "Discover people to exchange skills with through intelligent matching and collaborative learning.",
     href: "/skillswap",
-    status: "Building now",
+    status: "Live",
   },
   {
     number: "04",
