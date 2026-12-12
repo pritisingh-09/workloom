@@ -1905,14 +1905,6 @@ export default function SkillSwapPage() {
               people grow.
             </p>
           </div>
-
-          <div className="rounded-3xl border border-[#e9e5dd] bg-white px-6 py-5 md:min-w-[200px]">
-            <p className="text-[11px] tracking-[0.18em] text-[#99948b]">
-              COMMUNITY PREVIEW
-            </p>
-            <p className="mt-2 text-3xl font-medium">{members.length} profiles</p>
-            <p className="mt-1 text-sm text-[#99948b]">Sample members</p>
-          </div>
         </div>
       </header>
 

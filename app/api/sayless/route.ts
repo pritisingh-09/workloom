@@ -79,6 +79,13 @@ const MESSAGE_FORMATTING_RULES = `MESSAGE FORMATTING RULES
 - Keep line breaks meaningful so the message reads well once pasted.
 - If a platform expects a subject line, include it inside the message text.`;
 
+// Speed-first generation settings: a fast model tier and a capped output keep
+// the playbook returning in a couple of seconds instead of ~12s.
+const GENERATION_CONFIG = {
+  temperature: 0.7,
+  maxOutputTokens: 3072,
+};
+
 function isValidPlaybook(value: unknown): value is Playbook {
   if (!value || typeof value !== "object") return false;
 
@@ -197,8 +204,9 @@ Return ONLY valid JSON in this exact structure:
 `;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.6-flash",
+        model: "gemini-3.5-flash-lite",
         contents: prompt,
+        config: GENERATION_CONFIG,
       });
 
       const rawText = response.text?.trim();
@@ -336,8 +344,9 @@ RETURN ONLY VALID JSON in this exact structure:
 `;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.6-flash",
+        model: "gemini-3.5-flash-lite",
         contents: prompt,
+        config: GENERATION_CONFIG,
       });
 
       const rawText = response.text?.trim();
