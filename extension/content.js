@@ -415,6 +415,9 @@
   }
 
   function refreshSelection() {
+    // Keep generated output visible while Pip is displaying a result.
+    if ($("panel").style.display === "block" && $("result").style.display === "block") return;
+
     const details = getSelectionDetails();
 
     if (!details) {
@@ -557,9 +560,18 @@
         }
 
         if (chrome.runtime.lastError) {
+          console.error("[SayLess] Extension message error:", chrome.runtime.lastError.message);
           $("status").textContent = chrome.runtime.lastError.message;
           return;
         }
+
+        console.log("[SayLess] Copilot response:", {
+          success: response?.success,
+          error: response?.error,
+          hasData: !!response?.data,
+          hasRewrite: typeof response?.data?.rewritten === "string",
+          rewriteLength: response?.data?.rewritten?.length
+        });
 
         if (!response?.success) {
           $("status").textContent =
