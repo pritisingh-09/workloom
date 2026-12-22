@@ -21,15 +21,6 @@ const products = [
   },
   {
     number: "03",
-    name: "SkillSwap",
-    category: "AI SKILL EXCHANGE",
-    description:
-      "Discover people to exchange skills with through intelligent matching and collaborative learning.",
-    href: "/skillswap",
-    status: "Live",
-  },
-  {
-    number: "04",
     name: "BriefCheck",
     category: "AI REQUIREMENTS INTELLIGENCE",
     description:
@@ -38,12 +29,12 @@ const products = [
     status: "Coming soon",
   },
   {
-    number: "05",
-    name: "AllyRoom",
-    category: "AI-DRIVEN COLLABORATION",
+    number: "04",
+    name: "Klarity.ai",
+    category: "AI DESIGN INTELLIGENCE",
     description:
-      "A centralized platform to host campaigns, manage projects, share resources, and build partnerships.",
-    href: "/allyroom",
+      "Identify design inconsistencies, uncover UX friction and prioritise design debt before it impacts product quality.",
+    href: "/klarity",
     status: "Coming soon",
   },
 ];
@@ -97,7 +88,7 @@ export default function Home() {
             </h2>
           </div>
           <span className="hidden text-sm text-[#99948b] sm:block">
-            05 products
+            04 products
           </span>
         </div>
 
