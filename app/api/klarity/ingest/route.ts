@@ -4,7 +4,7 @@ import AdmZip from "adm-zip";
 import mammoth from "mammoth";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-
+import { normalizeDesignEvidence } from "@/lib/klarity/normalize";
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -1114,7 +1114,7 @@ export async function POST(request: Request) {
       .join("\n\n---\n\n");
 
     const evidence = processedFiles.flatMap((file) => file.evidence);
-
+    const normalized = normalizeDesignEvidence(evidence);
     const successfulFiles = processedFiles.filter(
       (file) => file.status === "processed"
     ).length;
@@ -1132,6 +1132,7 @@ export async function POST(request: Request) {
       files: processedFiles,
       extractedText,
       evidence,
+      normalized,
       figma: validFigmaUrl
         ? {
             url: validFigmaUrl,
@@ -1145,6 +1146,7 @@ export async function POST(request: Request) {
         failedFiles,
         extractedCharacters: extractedText.length,
         evidenceCount: evidence.length,
+        normalization: normalized.summary,
         figmaLinksReceived: validFigmaUrl ? 1 : 0,
       },
     });
