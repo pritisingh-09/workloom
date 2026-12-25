@@ -1,4 +1,3 @@
-
 export type EvidenceCategory =
   | "color"
   | "typography"
@@ -98,10 +97,15 @@ function normalizeValue(
   const trimmed = value.trim().replace(/\s+/g, " ");
 
   if (category === "color") {
-    return trimmed.replace(
-      /#[0-9a-f]{3,8}\b/gi,
-      (hex) => hex.toLowerCase()
-    );
+    return trimmed
+      .replace(
+        /#[0-9a-f]{3,8}\b/gi,
+        (hex) => hex.toLowerCase()
+      )
+      .replace(
+        /\b(RGBA?|HSLA?)\s*\(/gi,
+        (fn) => `${fn.trim().toLowerCase()}(`
+      );
   }
 
   return trimmed;
@@ -202,7 +206,9 @@ export function normalizeDesignEvidence(
       sources,
       confidence: highestConfidence(items),
       extractionMethods: [
-        ...new Set(items.map((item) => item.extractionMethod)),
+        ...new Set(
+          items.map((item) => item.extractionMethod)
+        ),
       ],
       reviewStatus: hasConflict ? "conflict" : "pending",
     };

@@ -1,162 +1,312 @@
+
 "use client";
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import type {
+  DesignEvidence,
+  NormalizationResult,
+} from "@/lib/klarity/normalize";
 
 type SelectedFile = {
   id: string;
   file: File;
 };
 
-const navigation = [
-  { label: "Overview", icon: "⌂", href: "#overview" },
-  { label: "Design Systems", icon: "◈", href: "#design-systems" },
-  { label: "Projects", icon: "▧", href: "#projects" },
-  { label: "Design Audit", icon: "◎", href: "#audit" },
-];
+type ProcessedFile = {
+  fileName: string;
+  fileType: string;
+  status: "processed" | "needs_ai" | "failed";
+  extractedText: string;
+  evidence: DesignEvidence[];
+  message?: string;
+};
 
-const supportedFormats = [
-  "JSON",
-  "CSS",
-  "PDF",
-  "DOCX",
-  "MD",
-  "TXT",
-  "PNG",
-  "JPG",
-  "WEBP",
-  "JS",
-  "JSX",
-  "TSX",
-  "ZIP",
-];
+type IngestionResult = {
+  success: boolean;
+  files: ProcessedFile[];
+  extractedText: string;
+  evidence: DesignEvidence[];
+  normalized: NormalizationResult;
+  figma: {
+    url: string;
+    status: string;
+  } | null;
+  summary: {
+    filesReceived: number;
+    filesProcessed: number;
+    imagesPending: number;
+    failedFiles: number;
+    extractedCharacters: number;
+    evidenceCount: number;
+    normalization: NormalizationResult["summary"];
+    figmaLinksReceived: number;
+  };
+  error?: string;
+};
 
-const acceptedExtensions = new Set([
-  "json", "css", "pdf", "docx", "md", "markdown", "txt",
-  "png", "jpg", "jpeg", "webp", "js", "jsx", "ts", "tsx",
-  "html", "svg", "scss", "sass", "zip",
-]);
+const ACCEPTED_FILES =
+  ".json,.css,.pdf,.docx,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.js,.jsx,.ts,.tsx,.html,.svg,.scss,.sass,.zip";
 
-function getExtension(name: string) {
-  return name.split(".").pop()?.toLowerCase() ?? "";
-}
+const CATEGORY_LABELS: Record<string, string> = {
+  color: "Colors",
+  typography: "Typography",
+  spacing: "Spacing",
+  radius: "Border radius",
+  shadow: "Shadows",
+  token: "Other tokens",
+  component: "Components",
+  guideline: "Guidelines",
+  source: "Source references",
+};
 
-function formatSize(bytes: number) {
+function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function fileTypeLabel(name: string) {
-  const extension = getExtension(name);
-  if (extension === "jpeg") return "JPG";
-  if (extension === "markdown") return "MD";
-  return extension.toUpperCase();
+function getFileExtension(name: string) {
+  return name.split(".").pop()?.toUpperCase() || "FILE";
+}
+
+function StatusPill({ status }: { status: string }) {
+  const styles: Record<string, string> = {
+    processed: "bg-green-50 text-green-700 border-green-200",
+    needs_ai: "bg-amber-50 text-amber-700 border-amber-200",
+    failed: "bg-red-50 text-red-700 border-red-200",
+    pending: "bg-amber-50 text-amber-700 border-amber-200",
+    conflict: "bg-red-50 text-red-700 border-red-200",
+  };
+
+  const labels: Record<string, string> = {
+    processed: "Processed",
+    needs_ai: "Needs review",
+    failed: "Failed",
+    pending: "Pending review",
+    conflict: "Conflict",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
+        styles[status] || "border-gray-200 bg-gray-50 text-gray-600"
+      }`}
+    >
+      {labels[status] || status}
+    </span>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  description,
+}: {
+  label: string;
+  value: number;
+  description: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-[#eee9e2] bg-white p-5">
+      <p className="text-sm text-[#77736c]">{label}</p>
+      <p className="mt-2 text-3xl font-semibold tracking-tight text-[#292720]">
+        {value}
+      </p>
+      <p className="mt-1 text-xs text-[#99938a]">{description}</p>
+    </div>
+  );
 }
 
 export default function KlarityPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [figmaUrl, setFigmaUrl] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [notice, setNotice] = useState("");
+  const [analysisResult, setAnalysisResult] =
+    useState<IngestionResult | null>(null);
 
   function addFiles(incoming: FileList | File[]) {
     const selected = Array.from(incoming);
-    const valid = selected.filter((file) =>
-      acceptedExtensions.has(getExtension(file.name)),
-    );
-    const rejected = selected.length - valid.length;
+    let rejected = 0;
+
+    const valid = selected.filter((file) => {
+      const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
+
+      const accepted = ACCEPTED_FILES.split(",").includes(extension);
+      const withinLimit = file.size <= 10 * 1024 * 1024;
+
+      if (!accepted || !withinLimit) {
+        rejected += 1;
+        return false;
+      }
+
+      return true;
+    });
 
     setFiles((current) => {
       const existing = new Set(
         current.map((item) => `${item.file.name}-${item.file.size}`),
       );
+
       const additions = valid
         .filter((file) => !existing.has(`${file.name}-${file.size}`))
         .map((file) => ({
           id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
           file,
         }));
+
       return [...current, ...additions];
     });
 
     if (rejected > 0) {
       setNotice(
-        `${rejected} unsupported file${rejected > 1 ? "s were" : " was"} skipped.`,
+        `${rejected} file(s) were skipped. Supported formats must be under 10 MB each.`,
       );
-    } else if (valid.length > 0) {
+    } else {
       setNotice("");
     }
+
+    setAnalysisResult(null);
   }
 
   function removeFile(id: string) {
     setFiles((current) => current.filter((item) => item.id !== id));
+    setAnalysisResult(null);
   }
 
-  function handleDrop(event: React.DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDragging(false);
-    addFiles(event.dataTransfer.files);
+  async function handleAnalyze() {
+    if (files.length === 0) {
+      setNotice(
+        "Please upload at least one file. Figma import is not available yet.",
+      );
+      return;
+    }
+
+    const totalSize = files.reduce(
+      (total, item) => total + item.file.size,
+      0,
+    );
+
+    if (totalSize > 30 * 1024 * 1024) {
+      setNotice("Your total upload size exceeds the 30 MB limit.");
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setNotice("");
+    setAnalysisResult(null);
+
+    try {
+      const formData = new FormData();
+
+      files.forEach(({ file }) => {
+        formData.append("files", file);
+      });
+
+      if (figmaUrl.trim()) {
+        formData.append("figmaUrl", figmaUrl.trim());
+      }
+
+      const response = await fetch("/api/klarity/ingest", {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = (await response.json()) as IngestionResult;
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.error || "Unable to analyse the uploaded files.",
+        );
+      }
+
+      setAnalysisResult(result);
+      setNotice(
+        "Analysis completed. Review the extracted design system below.",
+      );
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while analysing your files.",
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
   }
 
-  const totalSize = files.reduce((sum, item) => sum + item.file.size, 0);
+  const normalized = analysisResult?.normalized;
+
+  const groupedTokens = normalized?.tokens.reduce<
+    Record<string, typeof normalized.tokens>
+  >((groups, token) => {
+    const category = token.category;
+    groups[category] = [...(groups[category] || []), token];
+    return groups;
+  }, {});
 
   return (
     <main className="min-h-screen bg-[#faf9f6] text-[#292720]">
       <div className="flex min-h-screen">
-        <aside className="hidden w-[250px] shrink-0 flex-col border-r border-[#eae6df] bg-white px-5 py-7 lg:flex">
-          <Link href="/" className="mb-12 flex items-center gap-2 px-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#8d75bb] text-lg text-white">
-              ◈
+        <aside className="hidden w-[245px] shrink-0 flex-col border-r border-[#eae6df] bg-white px-5 py-7 md:flex">
+          <Link href="/" className="mb-10 flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#292720] text-sm font-semibold text-white">
+              W
             </span>
-            <span className="text-xl font-semibold tracking-tight">
-              klarity<span className="text-[#9b83c9]">.</span>
+            <span className="text-lg font-semibold tracking-tight">
+              Workloom
             </span>
           </Link>
 
-          <div className="mb-3 px-3 text-[10px] font-semibold tracking-[0.18em] text-[#aaa49a]">
-            WORKSPACE
+          <div className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#aaa49b]">
+            Klarity workspace
           </div>
 
           <nav className="space-y-1">
-            {navigation.map((item, index) => (
-              <a
-                key={item.label}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm transition ${
-                  index === 0
-                    ? "bg-[#f2eff7] font-medium text-[#765e9f]"
-                    : "text-[#77736d] hover:bg-[#f8f6f2] hover:text-[#292720]"
-                }`}
-              >
-                <span className="w-5 text-center text-lg">{item.icon}</span>
-                {item.label}
-              </a>
-            ))}
+            <a
+              href="#overview"
+              className="flex items-center gap-3 rounded-xl bg-[#f3eff9] px-3 py-2.5 text-sm font-medium text-[#8069a9]"
+            >
+              <span>⌂</span>
+              Overview
+            </a>
+            <a
+              href="#design-system"
+              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-[#716d65] transition hover:bg-[#f8f6f2]"
+            >
+              <span>◈</span>
+              Design Systems
+            </a>
+            <a
+              href="#projects"
+              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-[#716d65] transition hover:bg-[#f8f6f2]"
+            >
+              <span>▤</span>
+              Projects
+            </a>
+            <a
+              href="#analysis"
+              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-[#716d65] transition hover:bg-[#f8f6f2]"
+            >
+              <span>⌕</span>
+              Design Audit
+            </a>
           </nav>
 
-          <div className="mb-3 mt-10 px-3 text-[10px] font-semibold tracking-[0.18em] text-[#aaa49a]">
-            PREFERENCES
-          </div>
-          <a
-            href="#settings"
-            className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#77736d] transition hover:bg-[#f8f6f2]"
-          >
-            <span className="w-5 text-center text-lg">⚙</span>
-            Settings
-          </a>
-
-          <div className="mt-auto rounded-2xl bg-[#f8f6f2] p-4">
-            <p className="text-xs font-medium text-[#51466b]">
-              Part of Workloom
-            </p>
-            <p className="mt-1 text-xs leading-5 text-[#99948b]">
-              Thoughtful tools for better work.
-            </p>
+          <div className="mt-auto border-t border-[#eeeae4] pt-5">
+            <a
+              href="#settings"
+              className="block rounded-xl px-3 py-2.5 text-sm text-[#716d65] hover:bg-[#f8f6f2]"
+            >
+              Settings
+            </a>
             <Link
               href="/"
-              className="mt-3 inline-flex text-xs font-medium text-[#8069a9] hover:text-[#5f497f]"
+              className="mt-1 block rounded-xl px-3 py-2.5 text-sm text-[#716d65] hover:bg-[#f8f6f2]"
             >
               ← Back to Workloom
             </Link>
@@ -164,232 +314,186 @@ export default function KlarityPage() {
         </aside>
 
         <section className="min-w-0 flex-1">
-          <header className="flex h-[76px] items-center justify-between border-b border-[#eae6df] bg-white px-6 md:px-10">
-            <div className="flex items-center gap-3">
-              <Link
-                href="/"
-                className="text-lg font-semibold tracking-tight lg:hidden"
-              >
-                workloom<span className="text-[#9b83c9]">.</span>
-              </Link>
-              <span className="hidden text-sm text-[#aaa49a] lg:inline">
-                Workspace
-              </span>
-              <span className="hidden text-[#d4cfc6] lg:inline">/</span>
-              <span className="text-sm font-medium">Klarity AI</span>
+          <header className="flex h-[76px] items-center justify-between border-b border-[#eae6df] bg-white px-5 md:px-10">
+            <div>
+              <p className="text-xs text-[#99938a]">Workloom / Klarity</p>
+              <h1 className="mt-1 text-lg font-semibold tracking-tight">
+                Design intelligence
+              </h1>
             </div>
-            <div className="flex items-center gap-3">
-              <span className="hidden rounded-full border border-[#eae6df] px-3 py-1.5 text-[11px] text-[#888278] sm:inline-flex">
-                MVP workspace
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#eee8f6] text-sm font-semibold text-[#8069a9]">
-                P
-              </div>
-            </div>
+
+            <span className="rounded-full border border-[#e9e2f1] bg-[#f7f3fb] px-3 py-1.5 text-xs font-medium text-[#8069a9]">
+              AI workspace
+            </span>
           </header>
 
-          <div className="mx-auto max-w-[1120px] px-6 py-9 md:px-10 md:py-12">
-            <section id="overview" className="mb-10">
-              <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+          <div className="mx-auto max-w-[1250px] space-y-9 px-5 py-9 md:px-10">
+            <section id="overview">
+              <div className="max-w-3xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.17em] text-[#947db9]">
+                  DESIGN SYSTEM INTELLIGENCE
+                </p>
+                <h2 className="mt-3 text-3xl font-semibold tracking-tight text-[#292720] md:text-[38px]">
+                  Build products that feel{" "}
+                  <span className="text-[#947db9]">consistent.</span>
+                </h2>
+                <p className="mt-3 max-w-2xl text-sm leading-7 text-[#77736c] md:text-base">
+                  Upload your design system, describe what you want to build,
+                  and turn your design language into functional product
+                  prototypes. Identify inconsistencies and understand where
+                  design debt is building up.
+                </p>
+              </div>
+
+              <div className="mt-8 grid gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl border border-[#eee9e2] bg-white p-5">
+                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2edf8] text-lg text-[#8069a9]">
+                    ◈
+                  </div>
+                  <h3 className="font-semibold">Design systems</h3>
+                  <p className="mt-1 text-sm leading-6 text-[#858077]">
+                    Extract tokens, components and guidelines from your
+                    existing design sources.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#eee9e2] bg-white p-5">
+                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2edf8] text-lg text-[#8069a9]">
+                    ✳
+                  </div>
+                  <h3 className="font-semibold">AI prototyping</h3>
+                  <p className="mt-1 text-sm leading-6 text-[#858077]">
+                    Generate product experiences that follow your approved
+                    design language.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#eee9e2] bg-white p-5">
+                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2edf8] text-lg text-[#8069a9]">
+                    ⌕
+                  </div>
+                  <h3 className="font-semibold">Design audit</h3>
+                  <p className="mt-1 text-sm leading-6 text-[#858077]">
+                    Find inconsistencies, review potential issues and
+                    prioritise design debt.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section id="design-system" className="scroll-mt-8">
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <p className="mb-3 text-[10px] font-semibold tracking-[0.2em] text-[#9279bd]">
-                    DESIGN SYSTEM INTELLIGENCE
+                  <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#947db9]">
+                    STEP 01
                   </p>
-                  <h1 className="text-3xl font-medium tracking-tight md:text-[38px]">
-                    Build with consistency.
-                  </h1>
-                  <p className="mt-3 max-w-xl text-sm leading-7 text-[#888278]">
-                    Bring your design system into Klarity. Turn product ideas
-                    into consistent, interactive prototypes.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 text-xs text-[#99948b]">
-                  <span className="h-2 w-2 rounded-full bg-[#c7b6e3]" />
-                  Your design workspace
-                </div>
-              </div>
-            </section>
-
-            <section className="mb-8 grid gap-4 sm:grid-cols-3">
-              {[
-                {
-                  label: "Design systems",
-                  value: "0",
-                  note: "No systems added yet",
-                  icon: "◈",
-                },
-                {
-                  label: "Projects",
-                  value: "0",
-                  note: "Your prototypes will appear here",
-                  icon: "▧",
-                },
-                {
-                  label: "Design issues",
-                  value: "—",
-                  note: "Run your first design audit",
-                  icon: "◎",
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-2xl border border-[#eae6df] bg-white p-5"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-[#888278]">{stat.label}</p>
-                    <span className="text-lg text-[#9b83c9]">{stat.icon}</span>
-                  </div>
-                  <p className="mt-4 text-3xl font-medium tracking-tight">
-                    {stat.value}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#aaa49a]">
-                    {stat.note}
+                  <h2 className="mt-2 text-xl font-semibold tracking-tight">
+                    Add your design system
+                  </h2>
+                  <p className="mt-1 text-sm text-[#858077]">
+                    Bring together your existing design documentation, assets
+                    and source files.
                   </p>
                 </div>
-              ))}
-            </section>
-
-            <section
-              id="design-systems"
-              className="overflow-hidden rounded-2xl border border-[#e7e1d8] bg-white"
-            >
-              <div className="border-b border-[#eeeae4] px-6 py-6 md:px-8">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                  <div>
-                    <p className="text-[10px] font-semibold tracking-[0.18em] text-[#9279bd]">
-                      GET STARTED
-                    </p>
-                    <h2 className="mt-2 text-xl font-medium tracking-tight">
-                      Add your design system
-                    </h2>
-                    <p className="mt-2 text-sm leading-6 text-[#888278]">
-                      Upload your existing design files and documentation.
-                      Klarity will bring them together into one design system.
-                    </p>
-                  </div>
-                  <span className="w-fit rounded-full bg-[#f2eff7] px-3 py-1.5 text-[10px] font-medium text-[#8069a9]">
-                    STEP 01 · INPUT
-                  </span>
-                </div>
+                <span className="text-xs text-[#99938a]">
+                  10 MB per file · 30 MB total
+                </span>
               </div>
 
-              <div className="p-6 md:p-8">
+              <div className="rounded-2xl border border-[#eae5dd] bg-white p-5 md:p-7">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept={ACCEPTED_FILES}
+                  className="hidden"
+                  onChange={(event) => {
+                    if (event.target.files) {
+                      addFiles(event.target.files);
+                      event.target.value = "";
+                    }
+                  }}
+                />
+
                 <div
                   onDragOver={(event) => {
                     event.preventDefault();
                     setIsDragging(true);
                   }}
-                  onDragLeave={() => setIsDragging(false)}
-                  onDrop={handleDrop}
+                  onDragLeave={(event) => {
+                    event.preventDefault();
+                    setIsDragging(false);
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setIsDragging(false);
+                    addFiles(event.dataTransfer.files);
+                  }}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`cursor-pointer rounded-2xl border border-dashed px-5 py-12 text-center transition md:px-10 ${
+                  className={`cursor-pointer rounded-2xl border-2 border-dashed px-5 py-10 text-center transition ${
                     isDragging
-                      ? "border-[#8d75bb] bg-[#f4f0fa]"
-                      : "border-[#dcd5e5] bg-[#fbfaff] hover:border-[#a994cb] hover:bg-[#f8f5fc]"
+                      ? "border-[#947db9] bg-[#f5f0fa]"
+                      : "border-[#ded8ce] bg-[#fcfbf9] hover:border-[#b8a6d0] hover:bg-[#faf8fc]"
                   }`}
                 >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    accept=".json,.css,.pdf,.docx,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.js,.jsx,.ts,.tsx,.html,.svg,.scss,.sass,.zip"
-                    onChange={(event) => {
-                      if (event.target.files) addFiles(event.target.files);
-                      event.target.value = "";
-                    }}
-                  />
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eee8f6] text-2xl text-[#8069a9]">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f0ebf6] text-2xl text-[#8069a9]">
                     ↑
                   </div>
-                  <h3 className="mt-5 text-base font-medium">
+                  <h3 className="mt-4 font-semibold">
                     Drop your files here
                   </h3>
-                  <p className="mt-2 text-sm text-[#888278]">
-                    or{" "}
-                    <span className="font-medium text-[#8069a9] underline underline-offset-4">
-                      browse files
-                    </span>{" "}
-                    from your computer
+                  <p className="mt-1 text-sm text-[#858077]">
+                    or click to browse your files
                   </p>
-                  <p className="mt-4 text-[11px] text-[#aaa49a]">
-                    Upload multiple files together, including ZIP packages.
+                  <p className="mx-auto mt-4 max-w-2xl text-xs leading-6 text-[#aaa49b]">
+                    JSON, CSS, SCSS, PDF, DOCX, Markdown, TXT, images, JS,
+                    JSX, TSX, HTML, SVG and ZIP archives
                   </p>
                 </div>
-
-                <div className="mt-5">
-                  <p className="mb-3 text-[10px] font-semibold tracking-[0.15em] text-[#99948b]">
-                    SUPPORTED INPUT FORMATS
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {supportedFormats.map((format) => (
-                      <span
-                        key={format}
-                        className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-medium ${
-                          format === "ZIP"
-                            ? "border-[#d8cbea] bg-[#f3eff8] text-[#8069a9]"
-                            : "border-[#ece8e1] bg-[#faf9f6] text-[#888278]"
-                        }`}
-                      >
-                        {format}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="mt-3 text-[11px] leading-5 text-[#aaa49a]">
-                    You can combine design tokens, documentation, screenshots,
-                    source code and ZIP archives in the same upload session.
-                  </p>
-                </div>
-
-                {notice && (
-                  <p className="mt-4 rounded-xl bg-[#fff7ed] px-4 py-3 text-xs text-[#9a5b25]">
-                    {notice}
-                  </p>
-                )}
 
                 {files.length > 0 && (
-                  <div className="mt-7 rounded-2xl border border-[#ece8e1]">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eeeae4] px-4 py-4">
-                      <div>
-                        <p className="text-sm font-medium">
-                          Selected files ({files.length})
-                        </p>
-                        <p className="mt-1 text-[11px] text-[#99948b]">
-                          {formatSize(totalSize)} selected
-                        </p>
-                      </div>
+                  <div className="mt-6">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-sm font-semibold">
+                        Selected files ({files.length})
+                      </h3>
                       <button
                         type="button"
-                        onClick={() => setFiles([])}
-                        className="text-xs text-[#9279bd] hover:text-[#6e568f]"
+                        onClick={() => {
+                          setFiles([]);
+                          setAnalysisResult(null);
+                          setNotice("");
+                        }}
+                        className="text-xs text-[#8a6fae] hover:underline"
                       >
-                        Clear all
+                        Remove all
                       </button>
                     </div>
-                    <div className="divide-y divide-[#f0ede7]">
-                      {files.map(({ id, file }) => (
+
+                    <div className="space-y-2">
+                      {files.map((item) => (
                         <div
-                          key={id}
-                          className="flex items-center gap-3 px-4 py-3"
+                          key={item.id}
+                          className="flex items-center gap-3 rounded-xl border border-[#eee9e2] bg-[#fcfbf9] px-3 py-3"
                         >
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f2eff7] text-[9px] font-semibold text-[#8069a9]">
-                            {fileTypeLabel(file.name)}
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#f0ebf6] text-[10px] font-semibold text-[#8069a9]">
+                            {getFileExtension(item.file.name).slice(0, 4)}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium">
-                              {file.name}
+                            <p className="truncate text-sm font-medium">
+                              {item.file.name}
                             </p>
-                            <p className="mt-1 text-[10px] text-[#aaa49a]">
-                              {formatSize(file.size)}
+                            <p className="mt-0.5 text-xs text-[#99938a]">
+                              {formatBytes(item.file.size)}
                             </p>
                           </div>
                           <button
                             type="button"
-                            aria-label={`Remove ${file.name}`}
-                            onClick={() => removeFile(id)}
-                            className="rounded-lg px-2 py-1 text-lg text-[#aaa49a] hover:bg-[#f7f4f0] hover:text-[#51466b]"
+                            aria-label={`Remove ${item.file.name}`}
+                            onClick={() => removeFile(item.id)}
+                            className="rounded-lg px-3 py-2 text-sm text-[#99938a] hover:bg-[#f1ece7] hover:text-[#292720]"
                           >
-                            ×
+                            ✕
                           </button>
                         </div>
                       ))}
@@ -397,102 +501,353 @@ export default function KlarityPage() {
                   </div>
                 )}
 
-                <div className="my-7 flex items-center gap-4">
-                  <div className="h-px flex-1 bg-[#eeeae4]" />
-                  <span className="text-[10px] font-medium tracking-[0.12em] text-[#aaa49a]">
-                    OR CONNECT A SOURCE
-                  </span>
-                  <div className="h-px flex-1 bg-[#eeeae4]" />
+                <div className="my-6 flex items-center gap-4">
+                  <div className="h-px flex-1 bg-[#eee9e2]" />
+                  <span className="text-xs text-[#aaa49b]">OPTIONAL</span>
+                  <div className="h-px flex-1 bg-[#eee9e2]" />
                 </div>
 
-                <div className="rounded-2xl border border-[#ece8e1] p-4 md:p-5">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f3eff8] text-lg text-[#8069a9]">
-                      F
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">Connect Figma</p>
-                      <p className="mt-1 text-xs leading-5 text-[#99948b]">
-                        Add a Figma file or design link. Direct Figma
-                        integration will be connected in a later milestone.
-                      </p>
-                      <input
-                        type="url"
-                        value={figmaUrl}
-                        onChange={(event) => setFigmaUrl(event.target.value)}
-                        placeholder="https://www.figma.com/design/..."
-                        className="mt-4 w-full rounded-xl border border-[#eae6df] bg-[#faf9f6] px-4 py-3 text-xs outline-none transition placeholder:text-[#b6b0a6] focus:border-[#a994cb] focus:ring-2 focus:ring-[#eee8f6]"
-                      />
-                    </div>
+                <label
+                  htmlFor="figma-url"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Figma file URL
+                </label>
+                <input
+                  id="figma-url"
+                  type="url"
+                  value={figmaUrl}
+                  onChange={(event) => {
+                    setFigmaUrl(event.target.value);
+                    setAnalysisResult(null);
+                  }}
+                  placeholder="https://www.figma.com/design/..."
+                  className="w-full rounded-xl border border-[#e7e1d8] bg-[#fcfbf9] px-4 py-3 text-sm outline-none transition placeholder:text-[#b0aaa1] focus:border-[#a58ac8] focus:ring-2 focus:ring-[#a58ac8]/10"
+                />
+                <p className="mt-2 text-xs text-[#aaa49b]">
+                  Figma import is not connected yet. You can include the URL
+                  for reference, but its contents will not be extracted.
+                </p>
+
+                {notice && (
+                  <div className="mt-5 rounded-xl border border-[#e8e0f0] bg-[#f8f4fb] px-4 py-3 text-sm text-[#705b91]">
+                    {notice}
                   </div>
-                </div>
+                )}
 
-                <div className="mt-7 flex flex-col-reverse items-start justify-between gap-4 border-t border-[#eeeae4] pt-6 sm:flex-row sm:items-center">
-                  <p className="max-w-md text-[11px] leading-5 text-[#aaa49a]">
-                    Your files will be analysed and consolidated into a
-                    reusable design system. You will review the extracted
-                    information before approving it.
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+                  <p className="text-xs text-[#aaa49b]">
+                    Your uploaded files are analysed by Klarity.
                   </p>
                   <button
                     type="button"
-                    disabled={files.length === 0 && !figmaUrl.trim()}
-                    onClick={() =>
-                      setNotice(
-                        "Your selections are ready. Upload processing will be enabled in the next build step.",
-                      )
-                    }
-                    className="w-full rounded-xl bg-[#292720] px-6 py-3 text-xs font-medium text-white transition hover:bg-[#514b40] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                    onClick={handleAnalyze}
+                    disabled={files.length === 0 || isAnalyzing}
+                    className="inline-flex items-center justify-center rounded-full bg-[#292720] px-6 py-3 text-sm font-medium text-white transition hover:bg-[#514b40] disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Continue to analysis →
+                    {isAnalyzing
+                      ? "Analysing files..."
+                      : "Analyse files →"}
                   </button>
                 </div>
               </div>
             </section>
 
-            <section id="projects" className="mt-10">
-              <div className="mb-4 flex items-center justify-between">
+            {analysisResult && (
+              <section id="analysis" className="scroll-mt-8 space-y-6">
                 <div>
-                  <p className="text-[10px] font-semibold tracking-[0.18em] text-[#9279bd]">
-                    YOUR WORK
+                  <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#947db9]">
+                    ANALYSIS RESULTS
                   </p>
-                  <h2 className="mt-2 text-xl font-medium tracking-tight">
-                    Recent projects
+                  <h2 className="mt-2 text-xl font-semibold tracking-tight">
+                    Your extracted design system
                   </h2>
+                  <p className="mt-1 text-sm text-[#858077]">
+                    Review the extracted information and resolve any conflicts
+                    before approving this design system.
+                  </p>
                 </div>
-                <span className="text-xs text-[#aaa49a]">No projects yet</span>
-              </div>
-              <div className="rounded-2xl border border-dashed border-[#e4ded5] bg-white/70 px-5 py-10 text-center">
-                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#f2eff7] text-xl text-[#9279bd]">
-                  ▧
+
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <SummaryCard
+                    label="Files processed"
+                    value={analysisResult.summary.filesProcessed}
+                    description={`${analysisResult.summary.failedFiles} failed`}
+                  />
+                  <SummaryCard
+                    label="Evidence extracted"
+                    value={analysisResult.summary.evidenceCount}
+                    description={`${analysisResult.summary.extractedCharacters.toLocaleString()} characters extracted`}
+                  />
+                  <SummaryCard
+                    label="Unique tokens"
+                    value={analysisResult.summary.normalization.uniqueTokens}
+                    description={`${analysisResult.summary.normalization.pendingReview} pending review`}
+                  />
+                  <SummaryCard
+                    label="Conflicts found"
+                    value={analysisResult.summary.normalization.conflicts}
+                    description="Different values for matching tokens"
+                  />
                 </div>
-                <p className="mt-4 text-sm font-medium">
-                  Your prototypes will live here
+
+                <div className="rounded-2xl border border-[#eae5dd] bg-white p-5 md:p-6">
+                  <h3 className="font-semibold">Source file results</h3>
+                  <p className="mt-1 text-sm text-[#858077]">
+                    Each uploaded file is processed independently.
+                  </p>
+
+                  <div className="mt-5 space-y-3">
+                    {analysisResult.files.map((file, index) => (
+                      <div
+                        key={`${file.fileName}-${index}`}
+                        className="flex flex-wrap items-center gap-3 rounded-xl border border-[#eee9e2] px-4 py-3"
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#f3eff8] text-xs font-semibold text-[#8069a9]">
+                          {file.fileType.slice(0, 4).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">
+                            {file.fileName}
+                          </p>
+                          {file.message && (
+                            <p className="mt-1 text-xs text-[#99938a]">
+                              {file.message}
+                            </p>
+                          )}
+                          <p className="mt-1 text-xs text-[#99938a]">
+                            {file.evidence.length} evidence items extracted
+                          </p>
+                        </div>
+                        <StatusPill status={file.status} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {analysisResult.figma && (
+                  <div className="rounded-2xl border border-[#e8e0f0] bg-[#f8f4fb] p-5">
+                    <h3 className="font-semibold">Figma source</h3>
+                    <p className="mt-1 break-all text-sm text-[#705b91]">
+                      {analysisResult.figma.url}
+                    </p>
+                    <p className="mt-2 text-xs text-[#8a78a1]">
+                      Status: {analysisResult.figma.status}. Figma content
+                      extraction is not yet available.
+                    </p>
+                  </div>
+                )}
+
+                {normalized && normalized.conflicts.length > 0 && (
+                  <div className="rounded-2xl border border-red-200 bg-white p-5 md:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-semibold text-[#292720]">
+                          Conflicts to resolve
+                        </h3>
+                        <p className="mt-1 text-sm text-[#858077]">
+                          These tokens have different values across your
+                          uploaded sources.
+                        </p>
+                      </div>
+                      <StatusPill status="conflict" />
+                    </div>
+
+                    <div className="mt-5 space-y-4">
+                      {normalized.conflicts.map((conflict) => (
+                        <div
+                          key={conflict.id}
+                          className="rounded-xl border border-red-100 bg-red-50/40 p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-medium">
+                                {conflict.tokenName}
+                              </p>
+                              <p className="mt-1 text-xs text-[#858077]">
+                                {CATEGORY_LABELS[conflict.category] ||
+                                  conflict.category}
+                              </p>
+                            </div>
+                            <span className="text-xs font-medium text-red-600">
+                              Conflict
+                            </span>
+                          </div>
+
+                          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                            {conflict.values.map((item, index) => (
+                              <div
+                                key={`${item.value}-${index}`}
+                                className="rounded-lg border border-[#eee9e2] bg-white p-3"
+                              >
+                                <div className="flex items-center gap-2">
+                                  {conflict.category === "color" && (
+                                    <span
+                                      className="h-5 w-5 rounded-md border border-black/10"
+                                      style={{ backgroundColor: item.value }}
+                                    />
+                                  )}
+                                  <span className="break-all text-sm font-semibold">
+                                    {item.value}
+                                  </span>
+                                </div>
+                                <div className="mt-2 space-y-1">
+                                  {item.sources.map((source) => (
+                                    <p
+                                      key={source}
+                                      className="break-all text-xs text-[#99938a]"
+                                    >
+                                      {source}
+                                    </p>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          <p className="mt-3 text-xs leading-5 text-[#858077]">
+                            {conflict.reason}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {normalized && normalized.tokens.length > 0 && (
+                  <div className="rounded-2xl border border-[#eae5dd] bg-white p-5 md:p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold">Normalized design tokens</h3>
+                        <p className="mt-1 text-sm text-[#858077]">
+                          Similar tokens from different files have been
+                          consolidated.
+                        </p>
+                      </div>
+                      <StatusPill status="pending" />
+                    </div>
+
+                    <div className="mt-5 space-y-7">
+                      {Object.entries(groupedTokens || {}).map(
+                        ([category, tokens]) => (
+                          <div key={category}>
+                            <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-[#947db9]">
+                              {CATEGORY_LABELS[category] || category}
+                            </h4>
+
+                            <div className="overflow-hidden rounded-xl border border-[#eee9e2]">
+                              {tokens.map((token) => (
+                                <div
+                                  key={token.id}
+                                  className="flex flex-wrap items-center gap-3 border-b border-[#eee9e2] px-4 py-3 last:border-b-0"
+                                >
+                                  {token.category === "color" && (
+                                    <span
+                                      className="h-7 w-7 shrink-0 rounded-lg border border-black/10"
+                                      style={{
+                                        backgroundColor: token.value,
+                                      }}
+                                    />
+                                  )}
+
+                                  <div className="min-w-0 flex-1">
+                                    <p className="break-all text-sm font-medium">
+                                      {token.name}
+                                    </p>
+                                    <p className="mt-1 break-all text-xs text-[#99938a]">
+                                      {token.sources.join(" · ")}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="max-w-[220px] break-all rounded-lg bg-[#f7f5f1] px-3 py-1.5 font-mono text-xs text-[#514b40]">
+                                      {token.value}
+                                    </span>
+                                    <StatusPill
+                                      status={token.reviewStatus}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {normalized && normalized.observations.length > 0 && (
+                  <div className="rounded-2xl border border-[#eae5dd] bg-white p-5 md:p-6">
+                    <h3 className="font-semibold">Additional design evidence</h3>
+                    <p className="mt-1 text-sm text-[#858077]">
+                      Components, guidelines and other extracted observations
+                      that are retained separately from normalized tokens.
+                    </p>
+
+                    <div className="mt-4 space-y-2">
+                      {normalized.observations.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-[#eee9e2] px-4 py-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-medium">
+                              {item.name}
+                            </p>
+                            <span className="rounded-full bg-[#f4f0f8] px-2.5 py-1 text-[11px] text-[#8069a9]">
+                              {CATEGORY_LABELS[item.category] ||
+                                item.category}
+                            </span>
+                          </div>
+                          <p className="mt-2 break-words text-sm leading-6 text-[#716d65]">
+                            {item.value}
+                          </p>
+                          <p className="mt-2 text-xs text-[#aaa49b]">
+                            {item.sourceFile} · {item.confidence} confidence
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-[#e8e0f0] bg-[#f8f4fb] p-5 md:p-6">
+                  <h3 className="font-semibold">Next: review your design system</h3>
+                  <p className="mt-2 max-w-2xl text-sm leading-6 text-[#796b89]">
+                    This is an extraction preview. The tokens and observations
+                    have not yet been saved or approved as your workspace
+                    design system. Review and approval, followed by project
+                    creation and prototype generation, are the next steps.
+                  </p>
+                </div>
+              </section>
+            )}
+
+            <section id="projects" className="scroll-mt-8">
+              <div className="mb-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#947db9]">
+                  YOUR WORKSPACE
                 </p>
-                <p className="mt-2 text-xs text-[#99948b]">
-                  Add a design system to start creating your first project.
+                <h2 className="mt-2 text-xl font-semibold tracking-tight">
+                  Projects
+                </h2>
+              </div>
+
+              <div className="rounded-2xl border border-dashed border-[#ded8ce] bg-white px-6 py-10 text-center">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#f2edf8] text-xl text-[#8069a9]">
+                  +
+                </div>
+                <h3 className="mt-4 font-semibold">Your projects will appear here</h3>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#858077]">
+                  Once your design system is reviewed and approved, you can
+                  create a product brief and generate your first prototype.
                 </p>
               </div>
             </section>
 
-            <section id="audit" className="mt-10 rounded-2xl bg-[#292720] p-6 text-white md:p-8">
-              <p className="text-[10px] font-semibold tracking-[0.18em] text-[#c4b2e1]">
-                COMING UP
-              </p>
-              <h2 className="mt-3 text-xl font-medium">
-                Keep your product&apos;s design language consistent.
-              </h2>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-[#c1bdb5]">
-                Klarity will help you generate interfaces from your design
-                system and catch inconsistencies before they become design
-                debt.
-              </p>
-            </section>
-
-            <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#eae6df] pt-6 text-[11px] text-[#aaa49a]">
-              <span>Klarity AI · A Workloom product</span>
-              <Link href="/" className="hover:text-[#8069a9]">
-                Back to Workloom ↗
-              </Link>
+            <footer className="border-t border-[#eae6df] pt-6 text-center text-xs text-[#aaa49b]">
+              Klarity · Design intelligence by Workloom
             </footer>
           </div>
         </section>
