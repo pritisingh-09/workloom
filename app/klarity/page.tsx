@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -77,6 +76,9 @@ function StatusPill({ status }: { status: string }) {
     failed: "bg-red-50 text-red-700 border-red-200",
     pending: "bg-amber-50 text-amber-700 border-amber-200",
     conflict: "bg-red-50 text-red-700 border-red-200",
+    approved: "bg-green-50 text-green-700 border-green-200",
+    rejected: "bg-gray-100 text-gray-600 border-gray-200",
+    resolved: "bg-green-50 text-green-700 border-green-200",
   };
 
   const labels: Record<string, string> = {
@@ -85,6 +87,9 @@ function StatusPill({ status }: { status: string }) {
     failed: "Failed",
     pending: "Pending review",
     conflict: "Conflict",
+    approved: "Approved",
+    rejected: "Rejected",
+    resolved: "Resolved",
   };
 
   return (
@@ -128,6 +133,15 @@ export default function KlarityPage() {
   const [notice, setNotice] = useState("");
   const [analysisResult, setAnalysisResult] =
     useState<IngestionResult | null>(null);
+  const [tokenEdits, setTokenEdits] = useState<Record<string, string>>({});
+  const [tokenDecisions, setTokenDecisions] = useState<
+    Record<string, "approved" | "rejected">
+  >({});
+  const [conflictSelections, setConflictSelections] = useState<
+    Record<string, string>
+  >({});
+  const [showPendingOnly, setShowPendingOnly] = useState(false);
+  const [reviewComplete, setReviewComplete] = useState(false);
 
   function addFiles(incoming: FileList | File[]) {
     const selected = Array.from(incoming);
@@ -176,6 +190,10 @@ export default function KlarityPage() {
   function removeFile(id: string) {
     setFiles((current) => current.filter((item) => item.id !== id));
     setAnalysisResult(null);
+    setTokenEdits({});
+    setTokenDecisions({});
+    setConflictSelections({});
+    setReviewComplete(false);
   }
 
   async function handleAnalyze() {
@@ -199,6 +217,10 @@ export default function KlarityPage() {
     setIsAnalyzing(true);
     setNotice("");
     setAnalysisResult(null);
+    setTokenEdits({});
+    setTokenDecisions({});
+    setConflictSelections({});
+    setReviewComplete(false);
 
     try {
       const formData = new FormData();
@@ -239,6 +261,65 @@ export default function KlarityPage() {
     }
   }
 
+  function updateTokenValue(tokenId: string, value: string) {
+    setTokenEdits((current) => ({ ...current, [tokenId]: value }));
+    setTokenDecisions((current) => {
+      const next = { ...current };
+      delete next[tokenId];
+      return next;
+    });
+    setReviewComplete(false);
+  }
+
+  function setTokenDecision(
+    tokenId: string,
+    decision: "approved" | "rejected",
+  ) {
+    setTokenDecisions((current) => ({ ...current, [tokenId]: decision }));
+    setReviewComplete(false);
+  }
+
+  function approveAllPending() {
+    if (!normalized) return;
+    setTokenDecisions((current) => {
+      const next = { ...current };
+      normalized.tokens.forEach((token) => {
+        if (!next[token.id]) next[token.id] = "approved";
+      });
+      return next;
+    });
+    setReviewComplete(false);
+  }
+
+  function chooseConflictValue(
+    conflictId: string,
+    tokenName: string,
+    value: string,
+  ) {
+    setConflictSelections((current) => ({
+      ...current,
+      [conflictId]: value,
+    }));
+
+    const matchingToken = normalized?.tokens.find(
+      (token) => token.name === tokenName,
+    );
+
+    if (matchingToken) {
+      setTokenEdits((current) => ({
+        ...current,
+        [matchingToken.id]: value,
+      }));
+      setTokenDecisions((current) => {
+        const next = { ...current };
+        delete next[matchingToken.id];
+        return next;
+      });
+    }
+
+    setReviewComplete(false);
+  }
+
   const normalized = analysisResult?.normalized;
 
   const groupedTokens = normalized?.tokens.reduce<
@@ -248,6 +329,23 @@ export default function KlarityPage() {
     groups[category] = [...(groups[category] || []), token];
     return groups;
   }, {});
+
+  const approvedCount =
+    normalized?.tokens.filter(
+      (token) => tokenDecisions[token.id] === "approved",
+    ).length || 0;
+  const rejectedCount =
+    normalized?.tokens.filter(
+      (token) => tokenDecisions[token.id] === "rejected",
+    ).length || 0;
+  const pendingCount = Math.max(
+    0,
+    (normalized?.tokens.length || 0) - approvedCount - rejectedCount,
+  );
+  const unresolvedConflictCount =
+    normalized?.conflicts.filter(
+      (conflict) => !conflictSelections[conflict.id],
+    ).length || 0;
 
   return (
     <main className="min-h-screen bg-[#faf9f6] text-[#292720]">
@@ -701,6 +799,21 @@ export default function KlarityPage() {
                                     </p>
                                   ))}
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    chooseConflictValue(conflict.id, conflict.tokenName, item.value)
+                                  }
+                                  className={`mt-3 rounded-full px-3 py-2 text-xs font-medium transition ${
+                                    conflictSelections[conflict.id] === item.value
+                                      ? "bg-green-100 text-green-800"
+                                      : "border border-[#e7e1d8] text-[#716d65] hover:bg-[#f7f5f1]"
+                                  }`}
+                                >
+                                  {conflictSelections[conflict.id] === item.value
+                                    ? "Selected value"
+                                    : "Use this value"}
+                                </button>
                               </div>
                             ))}
                           </div>
@@ -718,62 +831,143 @@ export default function KlarityPage() {
                   <div className="rounded-2xl border border-[#eae5dd] bg-white p-5 md:p-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <h3 className="font-semibold">Normalized design tokens</h3>
-                        <p className="mt-1 text-sm text-[#858077]">
-                          Similar tokens from different files have been
-                          consolidated.
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#947db9]">
+                          STEP 02
+                        </p>
+                        <h3 className="mt-2 font-semibold">Review your design tokens</h3>
+                        <p className="mt-1 max-w-2xl text-sm leading-6 text-[#858077]">
+                          Check extracted values, make corrections, and approve or reject
+                          each token before treating it as part of your design system.
                         </p>
                       </div>
-                      <StatusPill status="pending" />
+                      <button
+                        type="button"
+                        onClick={approveAllPending}
+                        disabled={pendingCount === 0}
+                        className="rounded-full bg-[#292720] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#514b40] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Approve all pending
+                      </button>
+                    </div>
+
+                    <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-xl bg-[#f7f5f1] p-4">
+                        <p className="text-xs text-[#858077]">Pending</p>
+                        <p className="mt-1 text-2xl font-semibold">{pendingCount}</p>
+                      </div>
+                      <div className="rounded-xl bg-green-50 p-4">
+                        <p className="text-xs text-green-700">Approved</p>
+                        <p className="mt-1 text-2xl font-semibold text-green-800">{approvedCount}</p>
+                      </div>
+                      <div className="rounded-xl bg-gray-50 p-4">
+                        <p className="text-xs text-gray-600">Rejected</p>
+                        <p className="mt-1 text-2xl font-semibold text-gray-700">{rejectedCount}</p>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-[#99938a]">
+                        {normalized.tokens.length} unique tokens · grouped by category
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowPendingOnly((current) => !current)}
+                        className="rounded-full border border-[#e7e1d8] px-3 py-2 text-xs font-medium text-[#716d65] transition hover:bg-[#faf9f6]"
+                      >
+                        {showPendingOnly ? "Show all tokens" : "Show pending only"}
+                      </button>
                     </div>
 
                     <div className="mt-5 space-y-7">
-                      {Object.entries(groupedTokens || {}).map(
-                        ([category, tokens]) => (
+                      {Object.entries(groupedTokens || {}).map(([category, tokens]) => {
+                        const visibleTokens = tokens.filter((token) => {
+                          if (!showPendingOnly) return true;
+                          return !tokenDecisions[token.id];
+                        });
+
+                        if (visibleTokens.length === 0) return null;
+
+                        return (
                           <div key={category}>
                             <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-[#947db9]">
                               {CATEGORY_LABELS[category] || category}
                             </h4>
 
-                            <div className="overflow-hidden rounded-xl border border-[#eee9e2]">
-                              {tokens.map((token) => (
-                                <div
-                                  key={token.id}
-                                  className="flex flex-wrap items-center gap-3 border-b border-[#eee9e2] px-4 py-3 last:border-b-0"
-                                >
-                                  {token.category === "color" && (
-                                    <span
-                                      className="h-7 w-7 shrink-0 rounded-lg border border-black/10"
-                                      style={{
-                                        backgroundColor: token.value,
-                                      }}
-                                    />
-                                  )}
+                            <div className="space-y-3">
+                              {visibleTokens.map((token) => {
+                                const currentValue = tokenEdits[token.id] ?? token.value;
+                                const decision = tokenDecisions[token.id] || "pending";
 
-                                  <div className="min-w-0 flex-1">
-                                    <p className="break-all text-sm font-medium">
-                                      {token.name}
-                                    </p>
-                                    <p className="mt-1 break-all text-xs text-[#99938a]">
-                                      {token.sources.join(" · ")}
-                                    </p>
-                                  </div>
+                                return (
+                                  <div
+                                    key={token.id}
+                                    className="rounded-xl border border-[#eee9e2] p-4"
+                                  >
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                                        {token.category === "color" && (
+                                          <span
+                                            className="mt-1 h-8 w-8 shrink-0 rounded-lg border border-black/10"
+                                            style={{ backgroundColor: currentValue }}
+                                          />
+                                        )}
+                                        <div className="min-w-0 flex-1">
+                                          <p className="break-all text-sm font-semibold">
+                                            {token.name}
+                                          </p>
+                                          <p className="mt-1 break-all text-xs leading-5 text-[#99938a]">
+                                            Source: {token.sources.join(" · ")}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      <StatusPill status={decision} />
+                                    </div>
 
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="max-w-[220px] break-all rounded-lg bg-[#f7f5f1] px-3 py-1.5 font-mono text-xs text-[#514b40]">
-                                      {token.value}
-                                    </span>
-                                    <StatusPill
-                                      status={token.reviewStatus}
+                                    <label className="mt-4 block text-xs font-medium text-[#716d65]">
+                                      Token value
+                                    </label>
+                                    <input
+                                      value={currentValue}
+                                      onChange={(event) =>
+                                        updateTokenValue(token.id, event.target.value)
+                                      }
+                                      className="mt-1 w-full rounded-lg border border-[#e7e1d8] bg-[#fcfbf9] px-3 py-2.5 font-mono text-sm outline-none transition focus:border-[#a58ac8] focus:ring-2 focus:ring-[#a58ac8]/10"
                                     />
+
+                                    <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setTokenDecision(token.id, "rejected")}
+                                        className={`rounded-full border px-3 py-2 text-xs font-medium transition ${
+                                          decision === "rejected"
+                                            ? "border-gray-300 bg-gray-100 text-gray-700"
+                                            : "border-[#e7e1d8] text-[#716d65] hover:bg-[#f7f5f1]"
+                                        }`}
+                                      >
+                                        Reject
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setTokenDecision(token.id, "approved")}
+                                        className="rounded-full bg-[#292720] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#514b40]"
+                                      >
+                                        Approve token
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           </div>
-                        ),
-                      )}
+                        );
+                      })}
                     </div>
+
+                    {showPendingOnly && pendingCount === 0 && (
+                      <p className="mt-5 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">
+                        There are no pending tokens. All extracted tokens have been reviewed.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -813,13 +1007,27 @@ export default function KlarityPage() {
                 )}
 
                 <div className="rounded-2xl border border-[#e8e0f0] bg-[#f8f4fb] p-5 md:p-6">
-                  <h3 className="font-semibold">Next: review your design system</h3>
-                  <p className="mt-2 max-w-2xl text-sm leading-6 text-[#796b89]">
-                    This is an extraction preview. The tokens and observations
-                    have not yet been saved or approved as your workspace
-                    design system. Review and approval, followed by project
-                    creation and prototype generation, are the next steps.
-                  </p>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">Design system review</h3>
+                      <p className="mt-2 max-w-2xl text-sm leading-6 text-[#796b89]">
+                        {reviewComplete
+                          ? "Your review is complete in this session. Workspace saving and project creation will be connected in the next milestone."
+                          : "Review each token and resolve source conflicts. These decisions currently remain in this page session and are not yet saved to a workspace."}
+                      </p>
+                      <p className="mt-2 text-xs text-[#8a78a1]">
+                        {pendingCount} pending · {unresolvedConflictCount} unresolved conflicts
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReviewComplete(true)}
+                      disabled={pendingCount > 0 || unresolvedConflictCount > 0}
+                      className="rounded-full bg-[#292720] px-5 py-3 text-xs font-medium text-white transition hover:bg-[#514b40] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {reviewComplete ? "Review completed" : "Finish review"}
+                    </button>
+                  </div>
                 </div>
               </section>
             )}
